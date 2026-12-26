@@ -84,6 +84,9 @@ var _vol_efeitos_db := 0.0
 var _ultimo_desvio := {}
 var _tabela_seno := PackedFloat32Array()
 var _env_cache := {}
+var _fila_geracao: Array = [] # trabalhos de musica fatiados por frame
+var _gerando := {} # mundo -> [camada0, camada1, camada2] em construcao
+var orcamento_geracao_us := 4000 # teto de geracao por frame (main ajusta)
 var _env_efeito_cache := {}
 
 func _ready() -> void:
@@ -106,8 +109,14 @@ func _ready() -> void:
 		_camada_players.append(p)
 	_instalar_limiter()
 	_atualizar_volumes_camada()
+	# pre-gera os temas aos poucos (orcamento por frame), comecando pelo
+	# mundo atual: quando o jogador trocar de mundo, ja esta em cache
+	_enfileirar_mundo(_mundo, true)
+	for m in 6:
+		_enfileirar_mundo(m, false)
 
 func _process(delta: float) -> void:
+	_processar_fila_geracao()
 	if _tempo_chefao > 0.0:
 		_tempo_chefao = maxf(0.0, _tempo_chefao - delta)
 	if _calor > 0.0:
@@ -163,10 +172,12 @@ func definir_volume_efeitos(db: float) -> void:
 func ligar_musica() -> void:
 	# navegador so libera audio depois do primeiro clique/tecla do jogador;
 	# chamar de novo e seguro (retoma se estiver parada e sem mudo)
-	_garantir_camadas(_mundo)
 	_musica_ligada = true
-	if not mudo and not _camada_players[0].playing:
-		_tocar_camadas(_pos_musica)
+	if _cache_mundos.has(_mundo):
+		if not mudo and not _camada_players[0].playing:
+			_tocar_camadas(_pos_musica)
+	else:
+		_enfileirar_mundo(_mundo, true) # toca sozinho quando ficar pronto
 
 func parar_musica() -> void:
 	_musica_ligada = false
@@ -195,11 +206,14 @@ func definir_mundo(indice: int) -> int:
 		return _mundo
 	_mundo = novo
 	if _musica_ligada:
-		# gera (ou pega do cache) e troca mantendo a posicao do loop
-		var pos := _posicao_atual()
-		_garantir_camadas(_mundo)
-		if not mudo:
-			_tocar_camadas(pos)
+		if _cache_mundos.has(_mundo):
+			# troca na hora mantendo a posicao do loop
+			if not mudo:
+				_tocar_camadas(_posicao_atual())
+		else:
+			# gera fatiado entre frames; a musica atual segue tocando
+			# ate o tema novo ficar pronto (sem congelar o jogo)
+			_enfileirar_mundo(_mundo, true)
 	return _mundo
 
 func mundo() -> int:
@@ -231,8 +245,10 @@ func _aplicar_mudo() -> void:
 		for p in _players:
 			p.stop()
 	elif _musica_ligada:
-		_garantir_camadas(_mundo)
-		_tocar_camadas(_pos_musica)
+		if _cache_mundos.has(_mundo):
+			_tocar_camadas(_pos_musica)
+		else:
+			_enfileirar_mundo(_mundo, true)
 
 # ---------------- intensidade automatica ----------------
 func _registrar_evento(nome: String) -> void:
@@ -315,12 +331,65 @@ func _instalar_limiter() -> void:
 
 # ---------------- camadas musicais ----------------
 func _garantir_camadas(mundo_idx: int) -> void:
+	# versao sincrona (testes/uso pontual); o jogo usa a fila fatiada
 	if _cache_mundos.has(mundo_idx):
 		return
 	var camadas: Array = []
 	for camada in 3:
 		camadas.append(_gerar_camada(mundo_idx, camada))
 	_cache_mundos[mundo_idx] = camadas
+
+func _enfileirar_mundo(mundo_idx: int, prioridade: bool) -> void:
+	if _cache_mundos.has(mundo_idx) or _gerando.has(mundo_idx):
+		if prioridade and _gerando.has(mundo_idx):
+			# move os trabalhos desse mundo para a frente da fila
+			var frente: Array = []
+			var resto: Array = []
+			for job in _fila_geracao:
+				if int(job["mundo"]) == mundo_idx:
+					frente.append(job)
+				else:
+					resto.append(job)
+			_fila_geracao = frente + resto
+		return
+	_gerando[mundo_idx] = [null, null, null]
+	var jobs: Array = []
+	for camada in 3:
+		var out := PackedFloat32Array()
+		out.resize(int(DUR_LOOP * TAXA_MUSICA))
+		jobs.append({"mundo": mundo_idx, "camada": camada, "out": out,
+			"tarefas": _tarefas_camada(mundo_idx, camada, out), "idx": 0})
+	if prioridade:
+		_fila_geracao = jobs + _fila_geracao
+	else:
+		_fila_geracao += jobs
+
+func _processar_fila_geracao() -> void:
+	# orcamento de ~4ms por frame: a musica nasce sem travar o jogo
+	if _fila_geracao.is_empty():
+		return
+	var limite := Time.get_ticks_usec() + orcamento_geracao_us
+	while not _fila_geracao.is_empty():
+		var job: Dictionary = _fila_geracao[0]
+		var tarefas: Array = job["tarefas"]
+		if int(job["idx"]) < tarefas.size():
+			tarefas[int(job["idx"])].call()
+			job["idx"] = int(job["idx"]) + 1
+		if int(job["idx"]) >= tarefas.size():
+			_fila_geracao.pop_front()
+			var mundo_idx := int(job["mundo"])
+			var camada := int(job["camada"])
+			var out: PackedFloat32Array = job["out"]
+			_gerando[mundo_idx][camada] = _wav(out, TAXA_MUSICA, true,
+				_ganho_normalizacao(out, float(PICO_CAMADA[camada])))
+			if _gerando[mundo_idx][0] != null and _gerando[mundo_idx][1] != null \
+					and _gerando[mundo_idx][2] != null:
+				_cache_mundos[mundo_idx] = _gerando[mundo_idx]
+				_gerando.erase(mundo_idx)
+				if mundo_idx == _mundo and _musica_ligada and not mudo:
+					_tocar_camadas(_posicao_atual())
+		if Time.get_ticks_usec() >= limite:
+			break
 
 func _tocar_camadas(pos: float) -> void:
 	var camadas: Array = _cache_mundos[_mundo]
@@ -385,11 +454,36 @@ func _tema(mundo_idx: int) -> Dictionary:
 				"perc": 0.35, "oitava": 1.0, "eco": false, "vento": 0.0,
 				"esparso": false}
 
-func _gerar_camada(mundo_idx: int, camada: int) -> AudioStreamWAV:
+## Voz longa vira varias tarefas (fatias de amostras) para nenhuma
+## tarefa sozinha estourar o orcamento do frame.
+func _tarefas_voz(out: PackedFloat32Array, inicio: float, freq: float,
+		freq_fim: float, dur: float, vol: float, harm: Array,
+		decaimento: float, ataque: float = 0.01, modo_env: int = 0) -> Array:
+	var comp := int(dur * TAXA_MUSICA)
+	var fatias := clampi(int(dur / 0.4), 1, 6)
+	var lista: Array = []
+	for k in fatias:
+		lista.append(Callable(self, "_voz").bind(out, inicio, freq, freq_fim,
+			dur, vol, harm, decaimento, ataque, modo_env,
+			comp * k / fatias, comp * (k + 1) / fatias))
+	return lista
+
+func _tarefas_pad(out: PackedFloat32Array, inicio: float, freqs: Array,
+		dur: float, vol: float, harm: Array) -> Array:
+	var comp := int(dur * TAXA_MUSICA)
+	var lista: Array = []
+	for k in 6:
+		lista.append(Callable(self, "_voz_acorde").bind(out, inicio, freqs,
+			dur, vol, harm, comp * k / 6, comp * (k + 1) / 6))
+	return lista
+
+## Monta a lista de tarefas (uma voz por tarefa) de uma camada musical.
+## Executar tudo de uma vez = geracao sincrona; executar aos poucos com
+## orcamento por frame = sem congelar o jogo ao trocar de mundo.
+func _tarefas_camada(mundo_idx: int, camada: int,
+		out: PackedFloat32Array) -> Array:
+	var tarefas: Array = []
 	var tema := _tema(mundo_idx)
-	var n := int(DUR_LOOP * TAXA_MUSICA)
-	var out := PackedFloat32Array()
-	out.resize(n)
 	var raiz := float(tema["raiz"])
 	var prog: Array = tema["prog"]
 	var padrao: Array = tema["padrao"]
@@ -410,44 +504,44 @@ func _gerar_camada(mundo_idx: int, camada: int) -> AudioStreamWAV:
 		var freqs_pad := [tons[0], tons[1], tons[2]]
 		if camada == 2:
 			freqs_pad[0] = tons[0] * 0.5
-		_voz_acorde(out, ini, freqs_pad, 4.0, pad_vol, harm_pad)
+		tarefas += _tarefas_pad(out, ini, freqs_pad, 4.0, pad_vol, harm_pad)
 		# baixo + percussao conforme a intensidade
 		match camada:
 			0:
-				_voz(out, ini, base * 0.5, base * 0.5, 3.0, 0.20,
+				tarefas += _tarefas_voz(out, ini, base * 0.5, base * 0.5, 3.0, 0.20,
 					[0.25, 0.0, 0.0], 0.55, 0.02)
-				_voz(out, ini + 2.0, tons[2] * 0.5, tons[2] * 0.5, 1.8, 0.10,
+				tarefas += _tarefas_voz(out, ini + 2.0, tons[2] * 0.5, tons[2] * 0.5, 1.8, 0.10,
 					[0.2, 0.0, 0.0], 0.8, 0.02)
 			1:
 				for s in 8:
 					var mult := 2.0 if s % 4 == 3 else 1.0
-					_voz(out, ini + s * 0.5, base * 0.5 * mult,
+					tarefas += _tarefas_voz(out, ini + s * 0.5, base * 0.5 * mult,
 						base * 0.5 * mult, 0.24, 0.24, [0.35, 0.1, 0.0], 6.0, 0.005)
 				for s in [0, 4, 8, 12]:
-					_voz(out, ini + s * 0.25, 125.0, 44.0, 0.18,
+					tarefas += _tarefas_voz(out, ini + s * 0.25, 125.0, 44.0, 0.18,
 						0.5 * perc + 0.15, [0.0, 0.0, 0.0], 9.0, 0.002)
 				for s in [2, 6, 10, 14]:
-					_percussao(out, ini + s * 0.25, 0.05, 0.16 * perc, 0.1, true)
+					tarefas.append(Callable(self, "_percussao").bind(out, ini + s * 0.25, 0.05, 0.16 * perc, 0.1, true))
 			2:
 				var ostinato := [1.0, 1.0, 2.0, 1.0, 1.5, 1.0, 2.0, 1.0,
 					1.0, 1.0, 2.0, 1.0, 1.189, 1.0, 1.5, 2.0]
 				for s in 16:
 					var f2: float = base * 0.5 * float(ostinato[s])
-					_voz(out, ini + s * 0.25, f2, f2, 0.17, 0.22,
+					tarefas += _tarefas_voz(out, ini + s * 0.25, f2, f2, 0.17, 0.22,
 						[0.55, 0.25, 0.1], 7.0, 0.004)
-				_voz(out, ini, base * 0.25, base * 0.25, 4.0, 0.13,
+				tarefas += _tarefas_voz(out, ini, base * 0.25, base * 0.25, 4.0, 0.13,
 					[0.3, 0.0, 0.0], 0.3, 0.4, 1)
 				for s in [0, 4, 8, 12, 14]:
-					_voz(out, ini + s * 0.25, 130.0, 40.0, 0.2,
+					tarefas += _tarefas_voz(out, ini + s * 0.25, 130.0, 40.0, 0.2,
 						0.55 * perc + 0.2, [0.0, 0.0, 0.0], 9.0, 0.002)
 				for s in [4, 12]:
-					_percussao(out, ini + s * 0.25, 0.16, 0.30 * perc, 0.45, false)
+					tarefas.append(Callable(self, "_percussao").bind(out, ini + s * 0.25, 0.16, 0.30 * perc, 0.45, false))
 				for s in 16:
 					if s % 2 == 1:
-						_percussao(out, ini + s * 0.25, 0.04, 0.10 * perc, 0.1, true)
+						tarefas.append(Callable(self, "_percussao").bind(out, ini + s * 0.25, 0.04, 0.10 * perc, 0.1, true))
 				if compasso % 2 == 0:
 					# sino de tritono: assinatura sombria do chefao
-					_voz(out, ini, base * 1.4142, base * 1.4142, 1.4, 0.05,
+					tarefas += _tarefas_voz(out, ini, base * 1.4142, base * 1.4142, 1.4, 0.05,
 						[0.4, 0.15, 0.0], 2.5, 0.005)
 		# arpejo (melodia original gerada pelo padrao sobre o acorde)
 		for s in 16:
@@ -459,26 +553,35 @@ func _gerar_camada(mundo_idx: int, camada: int) -> AudioStreamWAV:
 			var freq: float = tons[idx] * 2.0 * float(tema["oitava"])
 			match camada:
 				0:
-					_voz(out, ini + s * 0.25, freq, freq, 0.8, 0.13, harm, 3.2)
+					tarefas += _tarefas_voz(out, ini + s * 0.25, freq, freq, 0.8, 0.13, harm, 3.2)
 				1:
-					_voz(out, ini + s * 0.25, freq, freq, 0.42, 0.14, harm, 5.5)
+					tarefas += _tarefas_voz(out, ini + s * 0.25, freq, freq, 0.42, 0.14, harm, 5.5)
 					if bool(tema["eco"]):
 						var eco_f: float = tons[(idx + 2) % 6] * 2.0
-						_voz(out, ini + s * 0.25 + 0.125, eco_f, eco_f, 0.22,
+						tarefas += _tarefas_voz(out, ini + s * 0.25 + 0.125, eco_f, eco_f, 0.22,
 							0.055, harm, 7.0)
 				2:
 					if s % 4 == 2:
 						freq *= 2.0
-					_voz(out, ini + s * 0.25, freq, freq, 0.32, 0.11, harm, 7.0)
+					tarefas += _tarefas_voz(out, ini + s * 0.25, freq, freq, 0.32, 0.11, harm, 7.0)
 	if camada == 0 and float(tema["vento"]) > 0.0:
-		_vento(out, float(tema["vento"]))
-	return _wav(out, TAXA_MUSICA, true, _ganho_normalizacao(out, float(PICO_CAMADA[camada])))
+		tarefas.append(Callable(self, "_vento").bind(out, float(tema["vento"])))
+	return tarefas
+
+func _gerar_camada(mundo_idx: int, camada: int) -> AudioStreamWAV:
+	var out := PackedFloat32Array()
+	out.resize(int(DUR_LOOP * TAXA_MUSICA))
+	for tarefa in _tarefas_camada(mundo_idx, camada, out):
+		tarefa.call()
+	return _wav(out, TAXA_MUSICA, true,
+		_ganho_normalizacao(out, float(PICO_CAMADA[camada])))
 
 ## Voz aditiva com tabela de seno (rapida, sem sin() por amostra).
 ## modo_env: 0 = decaimento exponencial, 1 = pad (ataque/release longos).
 func _voz(out: PackedFloat32Array, inicio: float, freq: float, freq_fim: float,
 		dur: float, vol: float, harm: Array, decaimento: float,
-		ataque: float = 0.01, modo_env: int = 0) -> void:
+		ataque: float = 0.01, modo_env: int = 0,
+		faixa_ini: int = 0, faixa_fim: int = -1) -> void:
 	var n := out.size()
 	var ini := int(inicio * TAXA_MUSICA) % n
 	var comp := int(dur * TAXA_MUSICA)
@@ -489,11 +592,21 @@ func _voz(out: PackedFloat32Array, inicio: float, freq: float, freq_fim: float,
 	var tab := _tabela_seno
 	var inc := freq * TAM_TABELA / TAXA_MUSICA
 	var dinc := (freq_fim - freq) * TAM_TABELA / TAXA_MUSICA / maxf(float(comp), 1.0)
-	var fase := 0.0
+	if faixa_fim < 0:
+		faixa_fim = comp
+	var fase := fmod(inc * faixa_ini, TAM_TABELA)
+	inc += dinc * faixa_ini
 	var primeiro := mini(comp, n - ini)
 	for trecho in 2:
-		var i_ini := 0 if trecho == 0 else primeiro
-		var i_fim := primeiro if trecho == 0 else comp
+		var i_ini := maxi(0 if trecho == 0 else primeiro, faixa_ini)
+		var i_fim := mini(primeiro if trecho == 0 else comp, faixa_fim)
+		if i_ini >= i_fim:
+			# avanca a fase pelo trecho pulado para a fatia seguinte
+			var pulados := (primeiro if trecho == 0 else comp) \
+				- (0 if trecho == 0 else primeiro)
+			fase = fmod(fase + inc * pulados, TAM_TABELA)
+			inc += dinc * pulados
+			continue
 		var destino := (ini if trecho == 0 else 0) - i_ini
 		for i in range(i_ini, i_fim):
 			var amostra := tab[int(fase)]
@@ -511,7 +624,8 @@ func _voz(out: PackedFloat32Array, inicio: float, freq: float, freq_fim: float,
 
 ## Pad de acorde: 3 tons num loop so (envelope de pad, ataque/release longos).
 func _voz_acorde(out: PackedFloat32Array, inicio: float, freqs: Array,
-		dur: float, vol: float, harm: Array) -> void:
+		dur: float, vol: float, harm: Array,
+		faixa_ini: int = 0, faixa_fim: int = -1) -> void:
 	var n := out.size()
 	var ini := int(inicio * TAXA_MUSICA) % n
 	var comp := int(dur * TAXA_MUSICA)
@@ -522,13 +636,22 @@ func _voz_acorde(out: PackedFloat32Array, inicio: float, freqs: Array,
 	var inc_a: float = float(freqs[0]) * TAM_TABELA / TAXA_MUSICA
 	var inc_b: float = float(freqs[1]) * TAM_TABELA / TAXA_MUSICA
 	var inc_c: float = float(freqs[2]) * TAM_TABELA / TAXA_MUSICA
-	var pa := 0.0
-	var pb := 0.0
-	var pc := 0.0
+	if faixa_fim < 0:
+		faixa_fim = comp
+	var pa := fmod(inc_a * faixa_ini, TAM_TABELA)
+	var pb := fmod(inc_b * faixa_ini, TAM_TABELA)
+	var pc := fmod(inc_c * faixa_ini, TAM_TABELA)
 	var primeiro := mini(comp, n - ini)
 	for trecho in 2:
-		var i_ini := 0 if trecho == 0 else primeiro
-		var i_fim := primeiro if trecho == 0 else comp
+		var i_ini := maxi(0 if trecho == 0 else primeiro, faixa_ini)
+		var i_fim := mini(primeiro if trecho == 0 else comp, faixa_fim)
+		if i_ini >= i_fim:
+			var pulados := (primeiro if trecho == 0 else comp) \
+				- (0 if trecho == 0 else primeiro)
+			pa = fmod(pa + inc_a * pulados, TAM_TABELA)
+			pb = fmod(pb + inc_b * pulados, TAM_TABELA)
+			pc = fmod(pc + inc_c * pulados, TAM_TABELA)
+			continue
 		var destino := (ini if trecho == 0 else 0) - i_ini
 		for i in range(i_ini, i_fim):
 			var amostra := tab[int(pa)] + tab[int(pb)] + tab[int(pc)]
@@ -735,6 +858,10 @@ func _sequencia(notas: Array) -> PackedFloat32Array:
 	return out
 
 func _gerar_efeitos() -> void:
+	# trovao do relampago: estalo + rumble grave longo (pre-gerado)
+	_streams["trovao"] = _wav(_misturar(
+		_misturar(_ruido(0.35, 0.55, 0.35), _ruido(1.9, 0.85, 0.94), 0.06),
+		_tom(64.0, 30.0, 1.9, 0.5), 0.06))
 	# --- combate / poderes (nomes da v3 mantidos) ---
 	_streams["tiro"] = _wav(_misturar(
 		_tom(920.0, 340.0, 0.11, 0.32, "quadrada"), _ruido(0.03, 0.12, 0.1)))

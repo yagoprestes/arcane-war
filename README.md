@@ -40,6 +40,33 @@ a anterior; **estrelas** (1 a 3 por fase), **recordes** de pontos e tempo,
 **desafio opcional** e **segredo** de cada fase ficam salvos — motivo pra
 rejogar. A lista completa dos 76 chefes vive em `scripts/level_data.gd`.
 
+## O que tem de novo (v4.3.0) — performance + chuva com relâmpago
+
+Correção de FPS sem remover conteúdo (76 fases/chefes, criar
+personagem, vassoura, som e progresso continuam): texto com contorno
+nativo (2 desenhos em vez de 6), vassoura detalhada cacheada como
+textura (1 desenho em vez de ~85), contorno de sprite por silhueta
+cacheada, fundo só com os ladrilhos visíveis e sem véus translúcidos
+de tela cheia (horário/contraste viraram tinta do fundo), vinheta só
+nas bordas, chão/plataformas desenhados só na faixa visível,
+partículas com teto e rastros com taxa por tempo, música dos mundos
+gerada aos poucos entre frames (sem congelar ~0,9s ao trocar de
+mundo; pré-gera os temas em segundo plano) e renderização em
+resolução fixa 1152×648 escalada (não renderiza em 2×/3× no celular).
+Nova opção **Qualidade (FPS)** em OPÇÕES: AUTOMÁTICA (padrão; se o
+frame médio ficar alto, efeitos ficam leves — a chuva continua, só
+mais barata), ALTA ou LEVE. Medição local (Xvfb, renderizador de
+software llvmpipe, sem GPU — no navegador com GPU tende a ser bem
+mais rápido): título 35→41 FPS, criar personagem 16→27, seleção
+20→30, fase em combate 25→31, chefão 17→28, voo de vassoura ~34 e
+chuva+relâmpago ~32 FPS médios (`tools/bench_fps.gd`).
+
+E a chuva ganhou **relâmpago**: nas fases de chuva, a cada 4,5–11s
+um raio ramificado risca o céu com clarão de luz e **trovão**
+procedural atrasado (distância), sem strobo e sem atrapalhar a
+leitura do combate. Quem ligou **Reduzir flash** nas opções recebe
+clarão bem mais fraco. Efeito barato: só desenha durante ~0,3s.
+
 ## O que tem de novo (v4.2.0) — crie seu mago + vassoura refeita
 
 Na tela de início, o menu **CRIAR PERSONAGEM** (depois vira **MEU

@@ -15,6 +15,7 @@ extends Node2D
 const Powers = preload("res://scripts/powers.gd")
 const Levels = preload("res://scripts/level_data.gd")
 const SomScript = preload("res://scripts/som.gd")
+const VassouraRender = preload("res://scripts/vassoura_render.gd")
 
 const VIEW_W := 1152.0
 const VIEW_H := 648.0
@@ -22,7 +23,7 @@ const WORLD_W := 4400.0 # largura padrao; cada fase define a sua
 const GROUND_Y := 540.0
 const GRAVITY := 1900.0
 const SAVE_PATH := "user://arcane_war_save.cfg"
-const VERSAO := "v4.2.0"
+const VERSAO := "v4.3.0"
 # Paleta reservada (estudo de pixel art): vermelho = perigo, dourado =
 # recompensa/selecao, ciano = interativo/cristal, verde = cura.
 const COR_PERIGO := Color(1.0, 0.16, 0.24)
@@ -59,8 +60,28 @@ var modo_eclipse := false
 # opcoes salvas (compativeis: save antigo usa os padroes)
 var opcoes := {"ui_escala": 1.0, "contraste": false, "reduzir_shake": false,
 	"reduzir_flash": false, "touch_opacidade": 1.0, "touch_tamanho": 1.0,
-	"touch_invertido": false, "volume_musica": -6.0, "volume_efeitos": 0.0}
+	"touch_invertido": false, "volume_musica": -6.0, "volume_efeitos": 0.0,
+	"qualidade": 0} # 0 automatica, 1 alta, 2 leve
 var som_mundo_atual := -1
+# ---- performance (v4.3.0): caches e qualidade automatica ----
+var tex_silhueta := {} # nome -> textura silhueta escura (contorno barato)
+var tex_vassoura: Texture2D # vassoura detalhada cacheada (1 desenho)
+var tex_vassoura_sil: Texture2D # idem, silhueta do titulo
+var _vassoura_gerando := false
+var _vassoura_gema := -1 # cor da gema da textura atual
+var tex_vinheta: Texture2D # gradiente de vinheta gerado uma vez
+var _largura_cache := {} # "texto|tamanho" -> largura medida
+var _ui_escala_cache := 1.0
+var _contraste_cache := false
+var qualidade_leve := false # true = efeitos leves (chuva continua, mais barata)
+var _frame_ema := 16.0 # ms medio por frame (qualidade automatica)
+var _qualidade_t := 0.0
+# ---- relampago (chuva de tempestade) ----
+var relampago_prox := 3.0 # segundos ate o proximo raio
+var relampago_t := 0.0 # tempo restante do clarao
+var relampago_pts := PackedVector2Array() # traco principal
+var relampago_galhos: Array = [] # tracos secundarios
+var trovao_t := -1.0 # atraso do trovao apos o clarão
 var opcoes_volta := "title"
 var select_mundo := 0 # pagina da selecao (um mundo por pagina)
 
@@ -280,6 +301,7 @@ func _ready() -> void:
 	tex["bg_near"] = load("res://assets/backgrounds/bg_near.png")
 	for bg in ["academia", "vila", "floresta", "ruinas", "montanhas", "fortaleza"]:
 		tex["bg_" + bg] = load("res://assets/backgrounds/" + bg + ".png")
+	_gerar_caches_visuais()
 	fases = Levels.fases()
 	for i in Levels.TOTAL_FASES:
 		stars.append(0)
@@ -313,6 +335,7 @@ func _ready() -> void:
 	nome_edit.text_changed.connect(_on_nome_digitado)
 	add_child(nome_edit)
 	_load_save()
+	_atualizar_cache_opcoes()
 	_aplicar_personagem()
 	_aplicar_volumes()
 	_detect_touch_mode()
@@ -321,6 +344,47 @@ func _ready() -> void:
 	for p in Powers.LIST:
 		ammo.append(p["municao"])
 	_build_level()
+	_regenerar_vassoura_tex()
+
+func _atualizar_cache_opcoes() -> void:
+	_ui_escala_cache = clampf(float(opcoes.get("ui_escala", 1.0)), 0.85, 1.3)
+	_contraste_cache = bool(opcoes.get("contraste", false))
+	_largura_cache.clear()
+	_atualizar_qualidade()
+
+func _atualizar_qualidade() -> void:
+	# opcao manual manda; automatica usa o EMA de frame (ver _process)
+	var q := int(opcoes.get("qualidade", 0))
+	if q == 1:
+		qualidade_leve = false
+	elif q == 2:
+		qualidade_leve = true
+
+func _gerar_caches_visuais() -> void:
+	# silhuetas escuras dos sprites: contorno com 1 desenho em vez de 4
+	for nome in tex.keys():
+		if nome.begins_with("bg_"):
+			continue
+		var img: Image = tex[nome].get_image().duplicate()
+		img.convert(Image.FORMAT_RGBA8)
+		for y in img.get_height():
+			for x in img.get_width():
+				var px := img.get_pixel(x, y)
+				if px.a > 0.05:
+					img.set_pixel(x, y, Color(0.04, 0.04, 0.10, px.a * 0.85))
+		tex_silhueta[nome] = ImageTexture.create_from_image(img)
+	# vinheta: gradiente radial gerado uma vez (antes: 28 retangulos/frame)
+	var vw := 288
+	var vh := 162
+	var vimg := Image.create(vw, vh, false, Image.FORMAT_RGBA8)
+	for y in vh:
+		for x in vw:
+			var dx := absf(float(x) / vw - 0.5) * 2.0
+			var dy := absf(float(y) / vh - 0.5) * 2.0
+			var d := sqrt(dx * dx + dy * dy) / 1.4142
+			var a := clampf((d - 0.52) / 0.48, 0.0, 1.0)
+			vimg.set_pixel(x, y, Color(1, 1, 1, a * a * 0.42))
+	tex_vinheta = ImageTexture.create_from_image(vimg)
 
 func _detect_touch_mode() -> void:
 	# Link /mobile/ (ou ?mobile=1) forca os controles de toque.
@@ -337,11 +401,15 @@ func _detect_touch_mode() -> void:
 func fase_atual() -> Dictionary:
 	return fases[clampi(mission_idx, 0, fases.size() - 1)]
 
+const OP_PADRAO := {"ui_escala": 1.0, "contraste": false,
+	"reduzir_shake": false, "reduzir_flash": false, "touch_opacidade": 1.0,
+	"touch_tamanho": 1.0, "touch_invertido": false,
+	"volume_musica": -6.0, "volume_efeitos": 0.0, "qualidade": 0}
+
 func _op(chave: String) -> Variant:
-	return opcoes.get(chave, {"ui_escala": 1.0, "contraste": false,
-		"reduzir_shake": false, "reduzir_flash": false, "touch_opacidade": 1.0,
-		"touch_tamanho": 1.0, "touch_invertido": false,
-		"volume_musica": -6.0, "volume_efeitos": 0.0}.get(chave))
+	# sem montar dicionario novo a cada chamada (era chamado centenas
+	# de vezes por frame pelo desenho de texto/HUD)
+	return opcoes.get(chave, OP_PADRAO.get(chave))
 
 func _load_save() -> void:
 	var cfg := ConfigFile.new()
@@ -474,6 +542,9 @@ func _aplicar_personagem() -> void:
 				if px.a > 0.05 and mapa.has(px.to_rgba32()):
 					img.set_pixel(x, y, mapa[px.to_rgba32()])
 		tex[frame_m] = ImageTexture.create_from_image(img)
+	if int(personagem["gema"]) != _vassoura_gema:
+		_vassoura_gema = int(personagem["gema"])
+		_regenerar_vassoura_tex()
 
 func _on_nome_digitado(texto: String) -> void:
 	personagem["nome"] = texto.strip_edges().substr(0, 16)
@@ -773,6 +844,9 @@ func _spawn(tipo: String, x: float, y: float) -> void:
 		"cd": randf_range(0.6, 1.6), "tinta": tinta, "kb": Vector2.ZERO})
 
 func start_game(missao: int = 0) -> void:
+	relampago_prox = randf_range(2.5, 6.0)
+	relampago_t = 0.0
+	trovao_t = -1.0
 	mission_idx = clampi(missao, 0, Levels.TOTAL_FASES - 1)
 	if mission_idx > unlocked:
 		_show_msg("Fase bloqueada! Complete a anterior.")
@@ -832,6 +906,10 @@ func _popup(pos: Vector2, text: String, color: Color, size: int = 34) -> void:
 	popups.append({"pos":pos, "text":text, "color":color, "t":0.9, "size":size})
 
 func _burst(pos: Vector2, color: Color, n: int = 14, speed: float = 260.0) -> void:
+	var teto := 150 if qualidade_leve else 300
+	if particles.size() >= teto:
+		return
+	n = mini(n, teto - particles.size())
 	if particles.size() > 420: # teto de performance (web)
 		particles = particles.slice(particles.size() - 300)
 	for i in n:
@@ -1116,7 +1194,7 @@ func _pause_btn_rect(i: int) -> Rect2:
 	return Rect2(426, 214 + i * 55, 300, 48)
 
 func _opcao_linha_rect(i: int) -> Rect2:
-	return Rect2(276, 110 + i * 40, 600, 37)
+	return Rect2(276, 104 + i * 36, 600, 33)
 
 func _tap(m: Vector2) -> void:
 	# clique/toque em menus e botoes (coordenadas de tela)
@@ -1216,6 +1294,7 @@ const OPCOES_LINHAS := [
 	["contraste", "Contraste alto"],
 	["reduzir_shake", "Reduzir tremida de tela"],
 	["reduzir_flash", "Reduzir flash"],
+	["qualidade", "Qualidade (FPS)"],
 	["touch_opacidade", "Toque: opacidade dos controles"],
 	["touch_tamanho", "Toque: tamanho dos controles"],
 	["touch_invertido", "Toque: lados invertidos"],
@@ -1229,6 +1308,8 @@ func _opcao_valor_texto(chave: String) -> String:
 	match chave:
 		"ui_escala", "touch_opacidade", "touch_tamanho":
 			return str(int(round(float(_op(chave)) * 100.0))) + "%"
+		"qualidade":
+			return ["AUTOMÁTICA", "ALTA", "LEVE"][clampi(int(_op(chave)), 0, 2)]
 		"mudo":
 			return "OFF" if som.mudo else "ON"
 		"volume_musica", "volume_efeitos":
@@ -1243,6 +1324,8 @@ func _opcao_valor_texto(chave: String) -> String:
 
 func _ajustar_opcao(chave: String, dir: int) -> void:
 	match chave:
+		"qualidade":
+			opcoes[chave] = (int(_op(chave)) + dir + 3) % 3
 		"ui_escala":
 			opcoes[chave] = clampf(float(_op(chave)) + dir * 0.15, 0.85, 1.3)
 		"touch_opacidade":
@@ -1271,6 +1354,7 @@ func _ajustar_opcao(chave: String, dir: int) -> void:
 		_:
 			opcoes[chave] = not bool(_op(chave))
 	som.tocar("clique", 1.2, -6.0)
+	_atualizar_cache_opcoes()
 	_save()
 
 func _tap_opcoes(m: Vector2) -> void:
@@ -1366,6 +1450,24 @@ func _process(delta: float) -> void:
 	if Engine.time_scale < 1.0 and Time.get_ticks_msec() >= hitstop_until:
 		Engine.time_scale = 1.0
 	time += delta
+	# qualidade automatica: frame medio alto por ~1,5s -> efeitos leves
+	# (a chuva continua, so mais barata); folga por ~4s -> volta ao cheio
+	_frame_ema = lerpf(_frame_ema, clampf(delta * 1000.0, 1.0, 50.0), 0.04)
+	if int(opcoes.get("qualidade", 0)) == 0:
+		if not qualidade_leve and _frame_ema > 23.0:
+			_qualidade_t += delta
+			if _qualidade_t > 1.5:
+				qualidade_leve = true
+				_qualidade_t = 0.0
+		elif qualidade_leve and _frame_ema < 14.5:
+			_qualidade_t += delta
+			if _qualidade_t > 4.0:
+				qualidade_leve = false
+				_qualidade_t = 0.0
+		else:
+			_qualidade_t = 0.0
+	_atualizar_relampago(delta)
+	som.orcamento_geracao_us = 1500 if state == "play" else 5000
 	if state != prev_state:
 		prev_state = state
 		fade_t = 0.25 # transicao curta entre telas
@@ -1456,6 +1558,77 @@ func _process(delta: float) -> void:
 		pp["pos"].y -= 55.0 * delta
 	queue_redraw()
 
+# ---------------- relampago (chuva de tempestade) ----------------
+# Barato: so desenha durante ~0,3s a cada 4,5-11s nas fases de chuva.
+# Clarao respeita a opcao de reduzir flash; trovao procedural atrasado
+# (distancia), sem strobo: no maximo dois pulsos de luz por raio.
+
+func _atualizar_relampago(delta: float) -> void:
+	if relampago_t > 0.0:
+		relampago_t -= delta
+	if trovao_t >= 0.0:
+		trovao_t -= delta
+		if trovao_t < 0.0:
+			som.tocar("trovao", randf_range(0.85, 1.1), -3.0)
+	if state != "play":
+		return
+	if str(fase_atual()["clima"]) != "chuva":
+		return
+	relampago_prox -= delta
+	if relampago_prox <= 0.0:
+		_disparar_relampago()
+
+func _disparar_relampago() -> void:
+	relampago_prox = randf_range(4.5, 11.0)
+	relampago_t = 0.30
+	trovao_t = randf_range(0.25, 0.9)
+	# traco principal ramificado, do ceu ate perto do chao (tela)
+	var x := randf_range(140.0, VIEW_W - 140.0)
+	var y := -12.0
+	var y_fim := randf_range(400.0, 515.0)
+	relampago_pts = PackedVector2Array([Vector2(x, y)])
+	var segs := 8
+	for k in segs:
+		y += (y_fim + 12.0) / segs
+		x += randf_range(-52.0, 52.0) * (1.0 - float(k) / segs * 0.45)
+		x = clampf(x, 40.0, VIEW_W - 40.0)
+		relampago_pts.append(Vector2(x, y))
+	relampago_galhos = []
+	for origem in [2, 4]:
+		var gp: Vector2 = relampago_pts[origem]
+		var galho := PackedVector2Array([gp])
+		var dir_g := 1.0 if randf() < 0.5 else -1.0
+		for k in 3:
+			gp += Vector2(dir_g * randf_range(26.0, 58.0),
+				randf_range(34.0, 62.0))
+			galho.append(gp)
+		relampago_galhos.append(galho)
+
+func _forcar_relampago() -> void:
+	# para teste/captura: dispara um raio agora
+	_disparar_relampago()
+	relampago_t = 0.24
+
+func _draw_relampago() -> void:
+	if relampago_t <= 0.0 or relampago_pts.size() < 2:
+		return
+	var e := 0.30 - relampago_t # tempo desde o disparo
+	# envelope: pulso forte, respiro, segundo pulso mais fraco
+	var luz := exp(-e * 22.0) + 0.55 * exp(-absf(e - 0.13) * 30.0)
+	luz = clampf(luz, 0.0, 1.0)
+	var fraco := bool(_op("reduzir_flash"))
+	# clarao sobre o cenario (entidades/HUD desenham por cima: leitura ok)
+	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H),
+		Color(0.82, 0.88, 1.0, luz * (0.06 if fraco else 0.38)))
+	# halo + nucleo do raio
+	var a_raio := luz * (0.35 if fraco else 0.95)
+	draw_polyline(relampago_pts, Color(0.62, 0.72, 1.0, a_raio * 0.50), 14.0, true)
+	draw_polyline(relampago_pts, Color(0.97, 0.98, 1.0, a_raio), 5.0, true)
+	for galho in relampago_galhos:
+		draw_polyline(galho, Color(0.80, 0.86, 1.0, a_raio * 0.75), 3.0, true)
+	var ponta: Vector2 = relampago_pts[relampago_pts.size() - 1]
+	draw_circle(ponta, 26.0, Color(0.85, 0.90, 1.0, luz * 0.35))
+
 func _jump_held() -> bool:
 	return Input.is_key_pressed(KEY_SPACE) or Input.is_key_pressed(KEY_W) \
 		or Input.is_key_pressed(KEY_UP) or touch_jump_held
@@ -1504,16 +1677,20 @@ func _update_player(delta: float) -> void:
 				"color":Color(0.9, 0.96, 1.0, 0.8), "r":2.4})
 	if move != 0.0:
 		p_facing = int(sign(move))
-	if p_ground and abs(p_vel.x) > 300.0 and int(time * 12.0) % 2 == 0:
+	if p_ground and abs(p_vel.x) > 300.0 and not qualidade_leve \
+			and int(time * 14.0) != int((time - delta) * 14.0):
 		afterimages.append({"pos": p_pos, "frame": "mage_run1",
 			"flip": p_facing < 0, "t": 0.22, "cor": Color(0.55, 0.7, 1, 0.22)})
 	if p_ground and abs(p_vel.x) > 240.0 and int(time * 7.0) != int((time - delta) * 7.0):
 		_som_extra("passo", randf_range(0.92, 1.08))
-	if (p_ground and abs(p_vel.x) > 200.0 and int(time * 24.0) % 2 == 0) or flying > 0.0:
+	if ((p_ground and abs(p_vel.x) > 200.0) or flying > 0.0) \
+			and int(time * 30.0) != int((time - delta) * 30.0) \
+			and particles.size() < (150 if qualidade_leve else 300):
 		particles.append({"pos":p_pos + Vector2(-p_facing * 30, -randf_range(60, 120)),
 			"vel":Vector2(-p_vel.x * 0.25, randf_range(-16, 26)), "t":0.42,
 			"color":Color(0.45, 0.55, 1.0, 0.55), "r":3.4})
-	if flying > 0.0 and int(time * 18.0) % 3 == 0:
+	if flying > 0.0 and not qualidade_leve \
+			and int(time * 12.0) != int((time - delta) * 12.0):
 		afterimages.append({"pos":p_pos, "frame":"mage_shoot",
 			"flip":p_facing < 0, "t":0.3, "cor":Color(1, 0.85, 0.4, 0.32)})
 	if flying > 0.0:
@@ -2457,9 +2634,12 @@ func _update_pickups() -> void:
 # ---------------- desenho ----------------
 
 func _draw() -> void:
-	draw_set_transform(shake_off, 0, Vector2.ONE)
-	_draw_background()
-	draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+	if state not in ["opcoes", "colecao", "criar"]:
+		draw_set_transform(shake_off, 0, Vector2.ONE)
+		_draw_background()
+		draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+	if state in ["play", "pause", "win", "over", "upgrade"]:
+		_draw_relampago()
 	if state == "title":
 		_draw_title()
 		_draw_mute_btn()
@@ -2518,15 +2698,17 @@ func _draw_vinheta() -> void:
 	# vinheta sutil empurra o olho pro centro; vermelha pulsante = vida baixa
 	var baixa: bool = state == "play" and p_hp > 0.0 and p_hp < p_hp_max * 0.28
 	var pulso: float = 0.5 + 0.5 * sin(time * 5.0) if baixa and not bool(_op("reduzir_flash")) else 0.0
-	for i in 7:
-		var a: float = 0.05 * (7 - i)
-		var cor := Color(0.55, 0.05, 0.08, a * (0.4 + pulso)) if baixa \
-			else Color(0.02, 0.02, 0.07, a)
-		var m := float(i * 14)
-		draw_rect(Rect2(0, m, VIEW_W, 14), cor)
-		draw_rect(Rect2(0, VIEW_H - m - 14, VIEW_W, 14), cor)
-		draw_rect(Rect2(m, 0, 14, VIEW_H), cor)
-		draw_rect(Rect2(VIEW_W - m - 14, 0, 14, VIEW_H), cor)
+	# gradiente pre-gerado: 1 desenho em vez de 28 retangulos com alpha
+	var cor := Color(0.55, 0.05, 0.08, 0.55 + pulso * 0.75) if baixa \
+		else Color(0.02, 0.02, 0.07, 0.85)
+	draw_texture_rect_region(tex_vinheta, Rect2(0, 0, VIEW_W, 104),
+		Rect2(0, 0, 288, 26), cor)
+	draw_texture_rect_region(tex_vinheta, Rect2(0, VIEW_H - 104, VIEW_W, 104),
+		Rect2(0, 136, 288, 26), cor)
+	draw_texture_rect_region(tex_vinheta, Rect2(0, 104, 96, VIEW_H - 208),
+		Rect2(0, 26, 24, 110), cor)
+	draw_texture_rect_region(tex_vinheta, Rect2(VIEW_W - 96, 104, 96, VIEW_H - 208),
+		Rect2(264, 26, 24, 110), cor)
 
 func _draw_banner() -> void:
 	var a: float = clampf(minf(banner_t, 2.4 - banner_t + 0.25) / 0.25, 0.0, 1.0)
@@ -2544,18 +2726,26 @@ func _draw_banner() -> void:
 
 
 func _tam(size: int) -> int:
-	return maxi(10, int(round(float(size) * clampf(float(_op("ui_escala")), 0.85, 1.3))))
+	return maxi(10, int(round(float(size) * _ui_escala_cache)))
 
 func _texto(t: String, pos: Vector2, size: int, color: Color) -> void:
 	# contorno forte: texto sempre legivel sobre qualquer cenario
 	var tam := _tam(size)
-	for d in [Vector2(-2, 0), Vector2(2, 0), Vector2(0, -2), Vector2(0, 2), Vector2(2, 2)]:
-		draw_string(font, pos + d, t, HORIZONTAL_ALIGNMENT_LEFT, -1, tam,
-			Color(0.02, 0.02, 0.06, 0.95 if bool(_op("contraste")) else 0.9))
+	# contorno nativo: 2 desenhos em vez de 6 copias do texto por frame
+	draw_string_outline(font, pos, t, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, 6,
+		Color(0.02, 0.02, 0.06, 0.95 if _contraste_cache else 0.9))
 	draw_string(font, pos, t, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, color)
 
 func _largura(t: String, size: int) -> float:
-	return font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, _tam(size)).x
+	var chave := t + "|" + str(size)
+	var v: Variant = _largura_cache.get(chave)
+	if v != null:
+		return float(v)
+	var w := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, _tam(size)).x
+	if _largura_cache.size() > 600:
+		_largura_cache.clear()
+	_largura_cache[chave] = w
+	return w
 
 func _center_text(t: String, size: int, color: Color, dy: float = 0.0) -> void:
 	_texto(t, Vector2((VIEW_W - _largura(t, size)) / 2.0, VIEW_H / 2.0 + dy), size, color)
@@ -2569,6 +2759,8 @@ func _draw_panel(r: Rect2, bg: Color = COR_PAINEL, borda: Color = COR_OURO) -> v
 	draw_rect(r, borda, false, 2.0)
 	draw_line(r.position + Vector2(6, 5), r.position + Vector2(r.size.x - 6, 5),
 		Color(borda.r, borda.g, borda.b, 0.45), 1.5)
+	if r.size.x < 380.0 or r.size.y < 90.0:
+		return # placa pequena: sem losangos (performance)
 	for c in [r.position, r.position + Vector2(r.size.x, 0),
 			r.position + Vector2(0, r.size.y), r.position + r.size]:
 		var pts := PackedVector2Array([c + Vector2(0, -6), c + Vector2(6, 0),
@@ -2631,12 +2823,26 @@ func _draw_background() -> void:
 		clima = str(f["clima"])
 	elif state == "select":
 		fundo = str(Levels.MUNDOS[select_mundo]["fundo"])
+	# horario/contraste na tinta do fundo: mesmo clima visual sem veu
+	# translucido de tela cheia (overdraw era um dos gargalos de FPS)
+	match horario:
+		"entardecer":
+			tinta = Color(tinta.r * 1.06, tinta.g * 0.84, tinta.b * 0.74, tinta.a)
+		"noite":
+			tinta = Color(tinta.r * 0.60, tinta.g * 0.68, tinta.b * 1.06, tinta.a)
+		"amanhecer":
+			tinta = Color(tinta.r * 1.06, tinta.g * 0.96, tinta.b * 0.86, tinta.a)
+	if _contraste_cache and state in ["play", "pause"]:
+		tinta = Color(tinta.r * 0.70, tinta.g * 0.72, tinta.b * 0.80, tinta.a)
 	var bg: Texture2D = tex["bg_" + fundo]
 	var bw: float = VIEW_H * bg.get_width() / bg.get_height()
 	var off: float = -fmod(camera_x * 0.35, bw)
 	if state in ["title", "select", "opcoes", "colecao", "criar"]:
 		off = -fmod(time * 14.0, bw)
-	for k in range(-1, 3):
+	# so os ladrilhos visiveis (antes: 4 copias sobrepostas de tela cheia)
+	var k_ini := int(floor(-off / bw))
+	var k_fim := int(floor((VIEW_W - off) / bw))
+	for k in range(k_ini, k_fim + 1):
 		var tx: float = off + k * bw
 		if k % 2 == 0:
 			draw_texture_rect(bg, Rect2(tx, 0, bw, VIEW_H), false, tinta)
@@ -2644,48 +2850,42 @@ func _draw_background() -> void:
 			draw_set_transform(Vector2(tx + bw, 0) + shake_off, 0, Vector2(-1, 1))
 			draw_texture_rect(bg, Rect2(0, 0, bw, VIEW_H), false, tinta)
 			draw_set_transform(shake_off, 0, Vector2.ONE)
-	# horario: veu de cor sobre o cenario dele (identidade sem binario)
-	match horario:
-		"entardecer":
-			draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.95, 0.45, 0.15, 0.16))
-		"noite":
-			draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.05, 0.08, 0.35, 0.34))
-		"amanhecer":
-			draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(1.0, 0.75, 0.45, 0.12))
-	if bool(_op("contraste")) and state in ["play", "pause"]:
-		draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.02, 0.02, 0.08, 0.30))
-	draw_rect(Rect2(0, GROUND_Y - 30, VIEW_W, VIEW_H - GROUND_Y + 30),
-		Color(0.03, 0.02, 0.09, 0.45))
 	_draw_clima(clima)
 
 func _draw_clima(clima: String) -> void:
 	# clima em codigo, posicoes deterministicas pelo tempo (sem estado)
 	if clima == "limpo" or state in ["title", "select", "opcoes", "colecao", "criar"]:
 		return
+	var leve := qualidade_leve
 	match clima:
 		"chuva":
-			for k in 70:
+			# chuva mantida, mas barata: todas as gotas num draw_multiline so
+			var gotas := 36 if leve else 64
+			var pts := PackedVector2Array()
+			pts.resize(gotas * 2)
+			for k in gotas:
 				var x := fmod(k * 167.0 + time * 260.0, VIEW_W + 60.0) - 30.0
 				var y := fmod(k * 211.0 + time * 620.0, VIEW_H)
-				draw_line(Vector2(x, y), Vector2(x - 7, y + 22),
-					Color(0.65, 0.8, 1, 0.5), 2.0)
+				pts[k * 2] = Vector2(x, y)
+				pts[k * 2 + 1] = Vector2(x - 7, y + 22)
+			draw_multiline(pts, Color(0.65, 0.8, 1, 0.5), 2.0)
 		"neve":
-			for k in 60:
+			for k in (30 if leve else 48):
 				var x := fmod(k * 149.0 + time * 36.0 + sin(time + k) * 24.0, VIEW_W)
 				var y := fmod(k * 193.0 + time * 74.0, VIEW_H)
 				draw_circle(Vector2(x, y), 2.6, Color(1, 1, 1, 0.85))
 		"folhas":
-			for k in 34:
+			for k in (20 if leve else 32):
 				var x := fmod(k * 173.0 + time * 88.0, VIEW_W + 40.0) - 20.0
 				var y := fmod(k * 131.0 + time * 52.0 + sin(time * 2.0 + k * 1.7) * 26.0, VIEW_H)
 				draw_circle(Vector2(x, y), 3.4, Color(0.55, 0.85, 0.4, 0.75))
 		"brasas":
-			for k in 44:
+			for k in (26 if leve else 40):
 				var x := fmod(k * 157.0 + sin(time * 1.6 + k) * 30.0, VIEW_W)
 				var y := VIEW_H - fmod(k * 181.0 + time * 96.0, VIEW_H)
 				draw_circle(Vector2(x, y), 2.8, Color(1, 0.55, 0.2, 0.85))
 		"estrelas":
-			for k in 70:
+			for k in (40 if leve else 64):
 				var x := fmod(k * 179.0, VIEW_W)
 				var y := fmod(k * 103.0, VIEW_H * 0.62)
 				var brilho: float = 0.45 + 0.55 * absf(sin(time * 1.8 + k * 2.3))
@@ -2722,7 +2922,6 @@ func _draw_lock(center: Vector2, s: float) -> void:
 
 func _draw_select() -> void:
 	# selecao paginada por mundo: 12-13 fases por pagina, sem lista infinita
-	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.04, 0.03, 0.12, 0.55))
 	var md: Dictionary = Levels.MUNDOS[select_mundo]
 	var ini: int = Levels.inicio_do_mundo(select_mundo)
 	var quantas: int = int(md["fases"])
@@ -2824,8 +3023,7 @@ func _draw_select() -> void:
 		_center_text(msg, 26, Color(1, 0.75, 0.55), -196)
 
 func _draw_opcoes() -> void:
-	_panel()
-	_draw_panel(Rect2(226, 24, 700, 600))
+	_draw_panel(Rect2(226, 24, 700, 600), Color(0, 0, 0, 0))
 	_center_text("OPÇÕES", 44, COR_OURO, -264)
 	_center_text("Toque/clique num lado para diminuir ou aumentar", 19, COR_TEXTO_FRACO, -232)
 	for i in OPCOES_LINHAS.size():
@@ -2845,8 +3043,7 @@ func _draw_opcoes() -> void:
 func _draw_colecao() -> void:
 	# tela de progresso/colecao: mundos, estrelas, segredos, desafios,
 	# melhorias e poderes
-	_panel()
-	_draw_panel(Rect2(126, 36, 900, 576))
+	_draw_panel(Rect2(126, 36, 900, 576), Color(0, 0, 0, 0))
 	_center_text("COLEÇÃO E PROGRESSO", 42, COR_OURO, -252)
 	var total_stars := 0
 	var total_seg := 0
@@ -2903,8 +3100,9 @@ func _draw_colecao() -> void:
 
 func _sprite(name: String, center_bottom: Vector2, w: float, h: float,
 		flip: bool = false, modulate: Color = Color.WHITE,
-		sx: float = 1.0, sy: float = 1.0, rot: float = 0.0) -> void:
-	var t: Texture2D = tex[name]
+		sx: float = 1.0, sy: float = 1.0, rot: float = 0.0,
+		tex_override: Texture2D = null) -> void:
+	var t: Texture2D = tex_override if tex_override != null else tex[name]
 	var ww := w * sx
 	var hh := h * sy
 	var base := Vector2(center_bottom.x - camera_x, center_bottom.y)
@@ -2922,10 +3120,12 @@ func _sprite(name: String, center_bottom: Vector2, w: float, h: float,
 func _sprite_contorno(name: String, center_bottom: Vector2, w: float, h: float,
 		flip: bool = false, modulate: Color = Color.WHITE,
 		sx: float = 1.0, sy: float = 1.0, rot: float = 0.0) -> void:
-	# copias deslocadas em silhueta escura atras: separa do fundo qualquer
-	var sil := Color(0.04, 0.04, 0.10, 0.85)
-	for d in [Vector2(-3, 0), Vector2(3, 0), Vector2(0, -3), Vector2(0, 3)]:
-		_sprite(name, center_bottom + d, w, h, flip, sil, sx, sy, rot)
+	# silhueta escura cacheada um pouco maior atras: separa do fundo
+	# qualquer com 2 desenhos (antes: 5 copias do sprite por entidade)
+	var sil_tex: Texture2D = tex_silhueta.get(name)
+	if sil_tex != null:
+		_sprite(name, center_bottom + Vector2(0, 3), w + 7.0, h + 7.0,
+			flip, Color.WHITE, sx, sy, rot, sil_tex)
 	_sprite(name, center_bottom, w, h, flip, modulate, sx, sy, rot)
 
 func _sombra_blob(pos_mundo: Vector2, raio: float, chao_y: float = GROUND_Y) -> void:
@@ -2949,37 +3149,100 @@ func _vc(c: Color) -> Color:
 		return Color(0.05, 0.04, 0.12, 0.72 + 0.28 * c.get_luminance())
 	return c
 
-func _faisca(centro: Vector2, r: float, cor: Color) -> void:
+func _faisca(centro: Vector2, r: float, cor: Color,
+		alvo: CanvasItem = null) -> void:
 	# estrela de 4 pontas (brilho magico)
 	var pts := PackedVector2Array()
 	for i in 8:
 		var ang := i * PI / 4.0
 		var rad: float = r if i % 2 == 0 else r * 0.30
 		pts.append(centro + Vector2(cos(ang), sin(ang)) * rad)
-	draw_colored_polygon(pts, cor)
+	if alvo != null:
+		alvo.draw_colored_polygon(pts, cor)
+	else:
+		draw_colored_polygon(pts, cor)
 
 func _draw_vassoura(centro: Vector2, escala: float, flip: bool,
 		rot: float = 0.0, balanco: float = 1.0) -> void:
+	# versao barata: textura cacheada + brilho/faísca animados por cima
+	var tex_v: Texture2D = tex_vassoura_sil if _vass_silhueta else tex_vassoura
+	if tex_v == null:
+		_draw_vassoura_detalhe(centro, escala, flip, rot, balanco)
+		return
+	var pulso: float = 0.5 + 0.5 * sin(time * 4.2)
+	if not _vass_silhueta:
+		var gema_pos := centro + Vector2(100.0 * escala * (-1.0 if flip else 1.0),
+			0).rotated(rot)
+		draw_circle(gema_pos, (30.0 + pulso * 7.0) * escala,
+			Color(0.62, 0.38, 1.0, 0.16 + pulso * 0.10))
+	draw_set_transform(centro + shake_off, rot,
+		Vector2(-escala if flip else escala, escala) * 0.5)
+	draw_texture_rect(tex_v, Rect2(-280, -150, 560, 300), false)
+	draw_set_transform(shake_off, 0, Vector2.ONE)
+	if not _vass_silhueta:
+		var fp := centro + Vector2(99.0 * escala * (-1.0 if flip else 1.0),
+			-16.0 * escala).rotated(rot)
+		_faisca(fp, (6.0 + pulso * 4.0) * escala,
+			Color(1.0, 0.90, 0.50, 0.55 + pulso * 0.45))
+
+func _regenerar_vassoura_tex() -> void:
+	# gera (ou regenera, ex.: cor da gema mudou) as texturas da vassoura
+	# num SubViewport, uma vez; depois e so desenhar a textura
+	if _vassoura_gerando or not is_inside_tree():
+		return
+	_vassoura_gerando = true
+	var shake_guardado := shake_off
+	shake_off = Vector2.ZERO
+	for silhueta in [false, true]:
+		_vass_silhueta = silhueta
+		var vp := SubViewport.new()
+		vp.size = Vector2i(560, 300)
+		vp.transparent_bg = true
+		vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+		var rend = VassouraRender.new()
+		rend.dono = self
+		vp.add_child(rend)
+		add_child(vp)
+		rend.queue_redraw()
+		await RenderingServer.frame_post_draw
+		await RenderingServer.frame_post_draw
+		var img := vp.get_texture().get_image()
+		if silhueta:
+			tex_vassoura_sil = ImageTexture.create_from_image(img)
+		else:
+			tex_vassoura = ImageTexture.create_from_image(img)
+		vp.queue_free()
+	_vass_silhueta = false
+	shake_off = shake_guardado
+	_vassoura_gerando = false
+
+func _draw_vassoura_detalhe(centro: Vector2, escala: float, flip: bool,
+		rot: float = 0.0, balanco: float = 1.0,
+		alvo: CanvasItem = null) -> void:
+	# desenho completo (~85 chamadas): usado so para gerar a textura
+	# cacheada; no jogo quem desenha e _draw_vassoura (1 textura)
+	if alvo == null:
+		alvo = self
 	# centro = meio do cabo, em coordenadas de tela
 	var pulso: float = 0.5 + 0.5 * sin(time * 4.2)
-	draw_set_transform(centro + shake_off, rot,
+	alvo.draw_set_transform(centro + shake_off, rot,
 		Vector2(-escala if flip else escala, escala))
 	# brilho magico atras da gema e das cerdas
 	if not _vass_silhueta:
-		draw_circle(Vector2(100, 0), 30.0 + pulso * 7.0,
+		alvo.draw_circle(Vector2(100, 0), 30.0 + pulso * 7.0,
 			Color(0.62, 0.38, 1.0, 0.16 + pulso * 0.10))
-		draw_circle(Vector2(-72, 0), 44.0, Color(1.0, 0.82, 0.30, 0.07))
+		alvo.draw_circle(Vector2(-72, 0), 44.0, Color(1.0, 0.82, 0.30, 0.07))
 	# leque de cerdas: silhueta escura (contorno) + fundo + fios
 	var leque := PackedVector2Array([
 		Vector2(-28, -15), Vector2(-62, -30), Vector2(-96, -40),
 		Vector2(-114, -30), Vector2(-118, -8), Vector2(-116, 14),
 		Vector2(-106, 34), Vector2(-78, 42), Vector2(-44, 30),
 		Vector2(-28, 15)])
-	draw_colored_polygon(leque, _vc(Color(0.16, 0.09, 0.04)))
+	alvo.draw_colored_polygon(leque, _vc(Color(0.16, 0.09, 0.04)))
 	var leque2 := PackedVector2Array()
 	for p in leque:
 		leque2.append(p * 0.94 + Vector2(3, 0))
-	draw_colored_polygon(leque2, _vc(Color(0.55, 0.36, 0.13)))
+	alvo.draw_colored_polygon(leque2, _vc(Color(0.55, 0.36, 0.13)))
 	var palha := [Color(0.93, 0.76, 0.38), Color(0.85, 0.64, 0.28),
 		Color(0.97, 0.85, 0.52), Color(0.74, 0.52, 0.20),
 		Color(0.89, 0.70, 0.34)]
@@ -2991,10 +3254,10 @@ func _draw_vassoura(centro: Vector2, escala: float, flip: bool,
 		var fim := Vector2(-104.0 - 12.0 * sin(t * PI),
 			lerpf(-37.0, 39.0, t) + onda * (2.0 + 5.0 * absf(t - 0.5)))
 		var cor_fio: Color = _vc(palha[i % palha.size()])
-		draw_polyline(PackedVector2Array([ini, meio]), cor_fio, 6.0, true)
-		draw_polyline(PackedVector2Array([meio, fim]), cor_fio, 3.6, true)
+		alvo.draw_polyline(PackedVector2Array([ini, meio]), cor_fio, 6.0, true)
+		alvo.draw_polyline(PackedVector2Array([meio, fim]), cor_fio, 3.6, true)
 		if i % 3 == 1: # fio claro por cima: textura da palha
-			draw_polyline(PackedVector2Array([ini + Vector2(0, -1.6),
+			alvo.draw_polyline(PackedVector2Array([ini + Vector2(0, -1.6),
 				meio + Vector2(0, -1.6), fim + Vector2(0, -1.2)]),
 				_vc(Color(1.0, 0.92, 0.62)), 1.7, true)
 	# fitas roxas ondulando atras da amarracao (linha grossa: nunca
@@ -3007,8 +3270,8 @@ func _draw_vassoura(centro: Vector2, escala: float, flip: bool,
 			pts_f.append(base_f + Vector2(-tf * 54.0,
 				sin(time * 7.0 - tf * 5.0 + f * 1.7) * (2.0 + tf * 7.0)
 				* balanco + tf * 18.0))
-		draw_polyline(pts_f, _vc(Color(0.24, 0.12, 0.46)), 9.5, true)
-		draw_polyline(pts_f,
+		alvo.draw_polyline(pts_f, _vc(Color(0.24, 0.12, 0.46)), 9.5, true)
+		alvo.draw_polyline(pts_f,
 			_vc(Color(0.42, 0.22, 0.78) if f == 0 else Color(0.55, 0.32, 0.92)),
 			6.5, true)
 	# cabo de madeira: contorno, corpo, luz em cima, veios e no
@@ -3019,9 +3282,9 @@ func _draw_vassoura(centro: Vector2, escala: float, flip: bool,
 	var cabo_out := PackedVector2Array()
 	for p in cabo:
 		cabo_out.append(p + Vector2(0, -2.6 if p.y < 0 else 2.6))
-	draw_colored_polygon(cabo_out, _vc(Color(0.15, 0.08, 0.03)))
-	draw_colored_polygon(cabo, _vc(Color(0.54, 0.35, 0.17)))
-	draw_polyline(PackedVector2Array([Vector2(-22, -5), Vector2(10, -6),
+	alvo.draw_colored_polygon(cabo_out, _vc(Color(0.15, 0.08, 0.03)))
+	alvo.draw_colored_polygon(cabo, _vc(Color(0.54, 0.35, 0.17)))
+	alvo.draw_polyline(PackedVector2Array([Vector2(-22, -5), Vector2(10, -6),
 		Vector2(48, -5), Vector2(84, -3)]), _vc(Color(0.80, 0.57, 0.30)), 3.2, true)
 	for v in 3:
 		var yv := -1.5 + v * 3.2
@@ -3030,58 +3293,58 @@ func _draw_vassoura(centro: Vector2, escala: float, flip: bool,
 			var tv := float(k) / 6.0
 			pts_v.append(Vector2(lerpf(-18.0, 88.0, tv),
 				yv + sin(tv * 9.0 + v * 2.1) * 1.3))
-		draw_polyline(pts_v, _vc(Color(0.38, 0.23, 0.10)), 1.8, true)
-	draw_arc(Vector2(38, 1), 4.6, 0, TAU, 18, _vc(Color(0.34, 0.20, 0.09)), 2.0)
-	draw_arc(Vector2(38, 1), 2.2, 0, TAU, 14, _vc(Color(0.30, 0.17, 0.07)), 1.8)
+		alvo.draw_polyline(pts_v, _vc(Color(0.38, 0.23, 0.10)), 1.8, true)
+	alvo.draw_arc(Vector2(38, 1), 4.6, 0, TAU, 18, _vc(Color(0.34, 0.20, 0.09)), 2.0)
+	alvo.draw_arc(Vector2(38, 1), 2.2, 0, TAU, 14, _vc(Color(0.30, 0.17, 0.07)), 1.8)
 	# amarracao: faixa carmesim com cordas e listras douradas
 	var amar := PackedVector2Array([
 		Vector2(-46, -14), Vector2(-20, -16), Vector2(-17, 0),
 		Vector2(-20, 16), Vector2(-46, 14), Vector2(-49, 0)])
-	draw_colored_polygon(amar, _vc(Color(0.14, 0.05, 0.08)))
+	alvo.draw_colored_polygon(amar, _vc(Color(0.14, 0.05, 0.08)))
 	var amar2 := PackedVector2Array()
 	for p in amar:
 		amar2.append(p * 0.92 + Vector2(-1, 0))
-	draw_colored_polygon(amar2, _vc(Color(0.50, 0.12, 0.24)))
+	alvo.draw_colored_polygon(amar2, _vc(Color(0.50, 0.12, 0.24)))
 	for k in 4:
 		var xk := -42.0 + k * 6.5
-		draw_line(Vector2(xk, -13), Vector2(xk + 3, 13),
+		alvo.draw_line(Vector2(xk, -13), Vector2(xk + 3, 13),
 			_vc(Color(0.96, 0.78, 0.30)), 2.6)
-	draw_line(Vector2(-46, -14), Vector2(-20, -16),
+	alvo.draw_line(Vector2(-46, -14), Vector2(-20, -16),
 		_vc(Color(0.72, 0.26, 0.38)), 3.0)
 	# assento de couro com borda dourada e estribo pendurado
-	draw_line(Vector2(10, 7), Vector2(5, 25), _vc(Color(0.30, 0.18, 0.09)), 3.4)
-	draw_arc(Vector2(5, 27), 6.0, 0, PI, 14, _vc(Color(0.96, 0.78, 0.30)), 3.0)
+	alvo.draw_line(Vector2(10, 7), Vector2(5, 25), _vc(Color(0.30, 0.18, 0.09)), 3.4)
+	alvo.draw_arc(Vector2(5, 27), 6.0, 0, PI, 14, _vc(Color(0.96, 0.78, 0.30)), 3.0)
 	var assento := PackedVector2Array([
 		Vector2(-14, -8), Vector2(-10, -15), Vector2(30, -16),
 		Vector2(40, -10), Vector2(38, -6), Vector2(-8, -5)])
-	draw_colored_polygon(assento, _vc(Color(0.16, 0.06, 0.08)))
+	alvo.draw_colored_polygon(assento, _vc(Color(0.16, 0.06, 0.08)))
 	var assento2 := PackedVector2Array()
 	for p in assento:
 		assento2.append(p + Vector2(0, 1.8))
-	draw_colored_polygon(assento2, _vc(Color(0.56, 0.14, 0.22)))
-	draw_polyline(PackedVector2Array([Vector2(-10, -13), Vector2(30, -14),
+	alvo.draw_colored_polygon(assento2, _vc(Color(0.56, 0.14, 0.22)))
+	alvo.draw_polyline(PackedVector2Array([Vector2(-10, -13), Vector2(30, -14),
 		Vector2(38, -9)]), _vc(Color(0.96, 0.78, 0.30)), 2.6, true)
 	for k in 5:
-		draw_circle(Vector2(-4 + k * 9, -9.5), 1.5, _vc(Color(1.0, 0.88, 0.45)))
+		alvo.draw_circle(Vector2(-4 + k * 9, -9.5), 1.5, _vc(Color(1.0, 0.88, 0.45)))
 	# runa dourada gravada no cabo
 	var runa := Vector2(66, 0)
-	draw_colored_polygon(PackedVector2Array([runa + Vector2(0, -6),
+	alvo.draw_colored_polygon(PackedVector2Array([runa + Vector2(0, -6),
 		runa + Vector2(5, 0), runa + Vector2(0, 6), runa + Vector2(-5, 0)]),
 		_vc(Color(1.0, 0.82, 0.30, 0.65 + pulso * 0.35)))
-	draw_circle(runa, 1.8, _vc(Color(0.35, 0.20, 0.08)))
+	alvo.draw_circle(runa, 1.8, _vc(Color(0.35, 0.20, 0.08)))
 	# ponta: anel dourado + gema roxa brilhante
-	draw_circle(Vector2(99, 0), 11.5, _vc(Color(0.16, 0.10, 0.04)))
-	draw_circle(Vector2(99, 0), 10.0, _vc(Color(0.96, 0.78, 0.30)))
-	draw_circle(Vector2(99, 0), 7.6, _vc(_cor_pers("gema")))
-	draw_circle(Vector2(97, -2), 3.6,
+	alvo.draw_circle(Vector2(99, 0), 11.5, _vc(Color(0.16, 0.10, 0.04)))
+	alvo.draw_circle(Vector2(99, 0), 10.0, _vc(Color(0.96, 0.78, 0.30)))
+	alvo.draw_circle(Vector2(99, 0), 7.6, _vc(_cor_pers("gema")))
+	alvo.draw_circle(Vector2(97, -2), 3.6,
 		_vc(_cor_pers("gema").lightened(0.45)))
-	draw_circle(Vector2(96, -3), 1.7, _vc(Color.WHITE))
+	alvo.draw_circle(Vector2(96, -3), 1.7, _vc(Color.WHITE))
 	if not _vass_silhueta:
 		_faisca(Vector2(99, -16), 6.0 + pulso * 4.0,
-			Color(1.0, 0.90, 0.50, 0.55 + pulso * 0.45))
+			Color(1.0, 0.90, 0.50, 0.55 + pulso * 0.45), alvo)
 		_faisca(Vector2(-88, -30), 4.5 + (1.0 - pulso) * 3.0,
-			Color(1.0, 0.85, 0.40, 0.7))
-	draw_set_transform(shake_off, 0, Vector2.ONE)
+			Color(1.0, 0.85, 0.40, 0.7), alvo)
+	alvo.draw_set_transform(shake_off, 0, Vector2.ONE)
 
 func _draw_acessorio_mago(base_pes: Vector2, escala: float, dir: int) -> void:
 	# acessorio do personagem em codigo, sobre o sprite (base = pes, tela).
@@ -3158,8 +3421,7 @@ func _draw_acessorio_mago(base_pes: Vector2, escala: float, dir: int) -> void:
 	draw_set_transform(shake_off, 0, Vector2.ONE)
 
 func _draw_criar() -> void:
-	_panel()
-	_draw_panel(Rect2(36, 18, 1080, 612))
+	_draw_panel(Rect2(36, 18, 1080, 612), Color(0, 0, 0, 0))
 	_center_text("MEU PERSONAGEM" if bool(personagem["criado"])
 		else "CRIAR PERSONAGEM", 42, COR_OURO, -262)
 	# ---- previa grande animada sobre cenario do jogo ----
@@ -3279,10 +3541,8 @@ func _draw_criar() -> void:
 				var centro_s := Vector2(684 + k * 48, r.get_center().y)
 				draw_circle(centro_s, 19.0, Color(0.05, 0.04, 0.10))
 				draw_circle(centro_s, 16.5, lista[k][1])
-				draw_circle(centro_s + Vector2(-5, -6), 5.0,
-					Color(1, 1, 1, 0.35))
 				if k == atual:
-					draw_arc(centro_s, 22.5, 0, TAU, 36, COR_OURO, 3.5)
+					draw_arc(centro_s, 22.5, 0, TAU, 24, COR_OURO, 3.5)
 					_faisca(centro_s + Vector2(15, -15), 6.0,
 						Color(1.0, 0.92, 0.55))
 	_button(_criar_btn_rect(0), "ALEATÓRIO", 19)
@@ -3492,20 +3752,21 @@ func _draw_world() -> void:
 			continue
 		var gr := Rect2(r.position.x - camera_x, r.position.y, r.size.x, r.size.y)
 		draw_rect(gr, corpo)
-		draw_rect(Rect2(gr.position, Vector2(gr.size.x, 16)), topo)
-		draw_rect(Rect2(gr.position, Vector2(gr.size.x, 5)), topo.lightened(0.25))
+		draw_rect(Rect2(gr.position, Vector2(gr.size.x, 13)), topo)
 		var wy: float = r.position.y + 40.0
 		while wy < r.position.y + r.size.y:
 			draw_line(Vector2(gr.position.x, wy), Vector2(gr.position.x + gr.size.x, wy), linha, 3.0)
 			wy += 34.0
-		var wx: float = floor(r.position.x / 72.0) * 72.0
-		while wx < r.position.x + r.size.x:
+		var wx: float = floor(maxf(r.position.x, camera_x - 80.0) / 72.0) * 72.0
+		var wx_fim: float = minf(r.position.x + r.size.x, camera_x + VIEW_W + 80.0)
+		var verticais := PackedVector2Array()
+		while wx < wx_fim:
 			var row: int = int(wx / 72.0) % 2
-			draw_line(Vector2(wx - camera_x, r.position.y + 18 + row * 34),
-				Vector2(wx - camera_x, r.position.y + 52 + row * 34), linha, 3.0)
-			var sx: float = wx + fmod(wx * 0.37, 50.0)
-			draw_rect(Rect2(sx - camera_x, r.position.y + 6, 10, 4), topo.lightened(0.35))
+			verticais.append(Vector2(wx - camera_x, r.position.y + 18 + row * 34))
+			verticais.append(Vector2(wx - camera_x, r.position.y + 52 + row * 34))
 			wx += 72.0
+		if not verticais.is_empty():
+			draw_multiline(verticais, linha, 3.0)
 	for pi in platforms.size():
 		var r: Rect2 = platforms[pi]
 		if not _visivel(r.get_center().x, 320.0):
@@ -3527,9 +3788,7 @@ func _draw_world() -> void:
 						Vector2(pil.position.x + pil.size.x, ly), linha, 3.0)
 					ly += 30.0
 		draw_rect(Rect2(pr.position + Vector2(0, 6), Vector2(pr.size.x, 14)), corpo)
-		draw_rect(Rect2(pr.position, Vector2(pr.size.x, 9)), topo)
-		draw_rect(Rect2(pr.position, Vector2(pr.size.x, 3)), topo.lightened(0.25))
-		draw_rect(Rect2(pr.position + Vector2(0, 17), Vector2(pr.size.x, 3)), linha)
+		draw_rect(Rect2(pr.position, Vector2(pr.size.x, 8)), topo)
 	_draw_elementos_fase(topo, corpo)
 	# cristais (diamantes girando, com brilho)
 	for c in crystals:
@@ -3539,7 +3798,8 @@ func _draw_world() -> void:
 		var pos: Vector2 = c["pos"] + Vector2(-camera_x, bob)
 		var s: float = 26.0 if c["grande"] else 14.0
 		var pulso: float = 0.75 + 0.25 * sin(time * 5.0 + c["t"])
-		draw_circle(pos, s * 1.5, Color(0.45, 0.85, 1, 0.20 * pulso))
+		if c["grande"]:
+			draw_circle(pos, s * 1.5, Color(0.45, 0.85, 1, 0.20 * pulso))
 		var pts := PackedVector2Array([pos + Vector2(0, -s), pos + Vector2(s * 0.62, 0),
 			pos + Vector2(0, s), pos + Vector2(-s * 0.62, 0)])
 		draw_colored_polygon(pts, Color(0.55, 0.92, 1))
@@ -3943,22 +4203,29 @@ func _draw_power_icon(id: String, c: Vector2, tam: float, cor: Color) -> void:
 				c + Vector2(-tam * 0.28, tam * 0.35)]), Color(1, 0.85, 0.4))
 		"luz":
 			draw_circle(c, tam * 0.34, Color(1, 0.96, 0.75))
+			var raios := PackedVector2Array()
 			for k in 8:
 				var a := k * TAU / 8.0
-				draw_line(c + Vector2(cos(a), sin(a)) * tam * 0.45,
-					c + Vector2(cos(a), sin(a)) * tam * 0.78, cor, 3.5)
+				raios.append(c + Vector2(cos(a), sin(a)) * tam * 0.45)
+				raios.append(c + Vector2(cos(a), sin(a)) * tam * 0.78)
+			draw_multiline(raios, cor, 3.5)
 		"raio":
 			draw_colored_polygon(PackedVector2Array([c + Vector2(tam * 0.25, -tam * 0.8),
 				c + Vector2(-tam * 0.45, tam * 0.15), c + Vector2(-tam * 0.02, tam * 0.15),
 				c + Vector2(-tam * 0.25, tam * 0.8), c + Vector2(tam * 0.48, -tam * 0.18),
 				c + Vector2(tam * 0.05, -tam * 0.18)]), cor)
 		"gelo":
+			var floco := PackedVector2Array()
 			for k in 6:
 				var a := k * TAU / 6.0
 				var ponta: Vector2 = c + Vector2(cos(a), sin(a)) * tam * 0.75
-				draw_line(c, ponta, cor, 3.5)
-				draw_line(ponta, ponta + Vector2(cos(a + 2.5), sin(a + 2.5)) * tam * 0.3, cor, 2.5)
-				draw_line(ponta, ponta + Vector2(cos(a - 2.5), sin(a - 2.5)) * tam * 0.3, cor, 2.5)
+				floco.append(c)
+				floco.append(ponta)
+				floco.append(ponta)
+				floco.append(ponta + Vector2(cos(a + 2.5), sin(a + 2.5)) * tam * 0.3)
+				floco.append(ponta)
+				floco.append(ponta + Vector2(cos(a - 2.5), sin(a - 2.5)) * tam * 0.3)
+			draw_multiline(floco, cor, 3.0)
 			draw_circle(c, tam * 0.16, Color.WHITE)
 		"explosao":
 			var pts := PackedVector2Array()
@@ -3995,10 +4262,12 @@ func _draw_hud() -> void:
 	if frac < 0.28:
 		vida_cor = Color(1, 0.2, 0.25, 0.75 + 0.25 * sin(time * 6.0))
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * frac, bar.size.y)), vida_cor)
-	for k in range(1, 10): # ticks a cada 10%: barra vira regua
+	var ticks := PackedVector2Array() # ticks a cada 10%: barra vira regua
+	for k in range(1, 10):
 		var tx: float = bar.position.x + bar.size.x * k / 10.0
-		draw_line(Vector2(tx, bar.position.y + 3), Vector2(tx, bar.position.y + bar.size.y - 3),
-			Color(0, 0, 0, 0.45), 2.0)
+		ticks.append(Vector2(tx, bar.position.y + 3))
+		ticks.append(Vector2(tx, bar.position.y + bar.size.y - 3))
+	draw_multiline(ticks, Color(0, 0, 0, 0.45), 2.0)
 	draw_rect(bar, COR_OURO, false, 2.0)
 	_texto(str(int(ceil(p_hp))) + "/" + str(int(p_hp_max)),
 		Vector2(262 if touch_mode else 286, 44), 19, COR_TEXTO)
@@ -4349,7 +4618,7 @@ func _draw_title() -> void:
 		draw_texture_rect(tex_mago_tex_original["mage_idle"],
 			Rect2(x - 29, y - 58, 62, 72), false, Color(0.05, 0.04, 0.12, 0.92))
 	_vass_silhueta = false
-	for k in 26:
+	for k in 16:
 		var x := fmod(k * 173.0 + time * 24.0, VIEW_W)
 		var y := fmod(k * 97.0 - time * 17.0, VIEW_H)
 		draw_circle(Vector2(x, y), 2.2, Color(1, 0.88, 0.45, 0.75))

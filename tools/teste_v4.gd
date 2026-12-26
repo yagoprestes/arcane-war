@@ -591,6 +591,14 @@ func _rodar() -> void:
 			if not g.som.tem_efeito(nome):
 				som_ok = false
 	ok(som_ok, "efeitos novos do som.gd disponiveis e integrados")
+	ok(g.som.tem_efeito("trovao"), "trovao procedural do relampago existe")
+	# relampago: dispara, tem traco ramificado e agenda o trovao
+	g._forcar_relampago()
+	ok(g.relampago_t > 0.0 and g.relampago_pts.size() >= 8
+		and g.relampago_galhos.size() == 2 and g.trovao_t >= 0.0,
+		"relampago dispara com traco ramificado e trovao agendado")
+	ok(g.has_method("_draw_relampago") and g.has_method("_atualizar_relampago"),
+		"relampago integrado ao desenho/update")
 	ok(g.som.has_method("definir_mundo") and g.som.has_method("definir_intensidade")
 		and g.som.has_method("definir_volume_musica")
 		and g.som.has_method("definir_volume_efeitos"),
