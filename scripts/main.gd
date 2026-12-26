@@ -17,6 +17,16 @@ const WORLD_W := 4400.0
 const GROUND_Y := 540.0
 const GRAVITY := 1900.0
 const SAVE_PATH := "user://arcane_war_save.cfg"
+const VERSAO := "v3.0.0"
+# Paleta reservada (estudo de pixel art): vermelho = perigo, dourado =
+# recompensa/selecao, ciano = interativo/cristal, verde = cura.
+const COR_PERIGO := Color(1.0, 0.16, 0.24)
+const COR_OURO := Color(1.0, 0.82, 0.30)
+const COR_CIANO := Color(0.35, 0.90, 0.95)
+const COR_CURA := Color(0.30, 0.95, 0.55)
+const COR_PAINEL := Color(0.05, 0.06, 0.13, 0.82)
+const COR_TEXTO := Color(0.96, 0.96, 1.0)
+const COR_TEXTO_FRACO := Color(0.78, 0.82, 0.95)
 
 var tex := {}
 var font: Font
@@ -96,6 +106,31 @@ var boss_defeated := false
 var msg := ""
 var msg_t := 0.0
 var show_help := false
+# ---- v3: leitura, feel e interface ----
+var hp_ghost := 100.0
+var hp_ghost_t := 0.0
+var boss_ghost := 0.0
+var boss_ghost_t := 0.0
+var boss_bar_t := 0.0 # barra do chefao enchendo ao ativar a arena
+var combo_pop := 0.0
+var score_pulse := 0.0
+var crystal_pulse := 0.0
+var prev_score := 0
+var toast_idx := -1
+var toast_t := 0.0
+var banner_t := 0.0
+var banner_titulo := ""
+var banner_sub := ""
+var fade_t := 0.0
+var prev_state := "title"
+var trauma := 0.0
+var cam_kick := Vector2.ZERO
+var p_squash := 0.0
+var p_squash_vel := 0.0
+var afterimages: Array = []
+var win_rapido := false
+var win_coleta := false
+var select_foco := 0
 
 # ---- toque (celular) ----
 var touch_mode := false
@@ -112,13 +147,13 @@ var aim_center := Vector2(VIEW_W - 150, VIEW_H - 140)
 var jump_btn := Vector2(VIEW_W - 315, VIEW_H - 105)
 
 const UPGRADE_POOL := [
-	{"id":"vida", "nome":"Coracao Arcano", "desc":"+30 de vida maxima"},
-	{"id":"dano", "nome":"Varinha Afiada", "desc":"+18% de dano em tudo"},
-	{"id":"pulo_duplo", "nome":"Botas do Vento", "desc":"Pulo duplo no ar"},
-	{"id":"regen", "nome":"Sangue de Fenix", "desc":"Regenera vida aos poucos"},
-	{"id":"nova", "nome":"Nova Suprema", "desc":"NOVA +50% e medidor enche mais rapido"},
-	{"id":"velocidade", "nome":"Manto Leve", "desc":"+12% de velocidade"},
-	{"id":"critico", "nome":"Olho do Cacador", "desc":"15% de chance de dano critico x2"},
+	{"id":"vida", "nome":"Coração Arcano", "desc":"+30 de vida máxima", "cat":"defesa", "num":"+30"},
+	{"id":"dano", "nome":"Varinha Afiada", "desc":"+18% de dano em tudo", "cat":"ofensiva", "num":"+18%"},
+	{"id":"pulo_duplo", "nome":"Botas do Vento", "desc":"Pulo duplo no ar", "cat":"mobilidade", "num":"2x pulo"},
+	{"id":"regen", "nome":"Sangue de Fênix", "desc":"Regenera vida aos poucos", "cat":"defesa", "num":"+vida/s"},
+	{"id":"nova", "nome":"Nova Suprema", "desc":"NOVA +50% e medidor enche mais rápido", "cat":"ofensiva", "num":"+50%"},
+	{"id":"velocidade", "nome":"Manto Leve", "desc":"+12% de velocidade", "cat":"mobilidade", "num":"+12%"},
+	{"id":"critico", "nome":"Olho do Caçador", "desc":"15% de chance de dano crítico x2", "cat":"ofensiva", "num":"15% x2"},
 ]
 
 func _ready() -> void:
@@ -273,7 +308,7 @@ func _spawn(tipo: String, x: float, y: float) -> void:
 func start_game(missao: int = 0) -> void:
 	mission_idx = clampi(missao, 0, Levels.MISSIONS.size() - 1)
 	if mission_idx > unlocked:
-		_show_msg("Missao bloqueada! Complete a anterior.")
+		_show_msg("Missão bloqueada! Complete a anterior.")
 		som.tocar("sem_municao")
 		return
 	state = "play"
@@ -303,11 +338,22 @@ func start_game(missao: int = 0) -> void:
 	plat_state.clear()
 	p_kb = Vector2.ZERO
 	_build_level()
-	_show_msg(Levels.MISSIONS[mission_idx]["nome"])
+	hp_ghost = p_hp
+	boss_ghost = 0.0
+	boss_bar_t = 0.0
+	afterimages.clear()
+	trauma = 0.0
+	_banner(Levels.MISSIONS[mission_idx]["nome"],
+		"Chefão: " + Levels.MISSIONS[mission_idx]["boss"].split(",")[0])
 
 func _show_msg(t: String) -> void:
 	msg = t
 	msg_t = 3.2
+
+func _banner(titulo: String, sub: String = "") -> void:
+	banner_titulo = titulo
+	banner_sub = sub
+	banner_t = 2.4
 
 func _popup(pos: Vector2, text: String, color: Color, size: int = 34) -> void:
 	popups.append({"pos":pos, "text":text, "color":color, "t":0.9, "size":size})
@@ -319,8 +365,10 @@ func _burst(pos: Vector2, color: Color, n: int = 14, speed: float = 260.0) -> vo
 			"t":randf_range(0.3, 0.8), "color":color, "r":randf_range(2.0, 5.0)})
 
 func _shake(mag: float, dur: float = 0.25) -> void:
+	# trauma ao quadrado: evento pequeno mal mexe, evento grande explode
 	shake_mag = maxf(shake_mag, mag)
 	shake_t = maxf(shake_t, dur)
+	trauma = minf(1.0, maxf(trauma, mag / 13.0))
 
 func _hitstop(ms: int) -> void:
 	hitstop_until = Time.get_ticks_msec() + ms
@@ -332,6 +380,7 @@ func _combo_mult() -> float:
 func _add_combo(n: int = 1) -> void:
 	combo += n
 	combo_t = 3.0
+	combo_pop = 1.0
 	combo_best = maxi(combo_best, combo)
 	if combo in [10, 20, 30, 50]:
 		_popup(p_pos + Vector2(0, -190), "COMBO x" + str(combo) + "!",
@@ -345,6 +394,10 @@ func _mission_card_rect(i: int) -> Rect2:
 	return Rect2(46 + col * 364, 118 + row * 248, 348, 228)
 
 func _hotbar_rect(i: int) -> Rect2:
+	if touch_mode:
+		var passo := 56.0
+		var total_t := Powers.LIST.size() * passo
+		return Rect2((VIEW_W - total_t) / 2.0 + i * passo, 10.0, 52, 52)
 	var total := Powers.LIST.size() * 68.0
 	return Rect2((VIEW_W - total) / 2.0 + i * 68.0, VIEW_H - 84.0, 62, 62)
 
@@ -357,11 +410,13 @@ func _hotbar_slot_at(m: Vector2) -> int:
 func _select_power(i: int) -> void:
 	if _power_unlocked(i):
 		power_idx = i
+		toast_idx = i
+		toast_t = 1.2
 		som.tocar("clique", 1.3, -6.0)
 	else:
 		var req: int = Powers.LIST[i]["desbloqueio"]
 		_popup(p_pos + Vector2(0, -150),
-			Powers.LIST[i]["nome"] + ": vença a Missao " + str(req + 1),
+			Powers.LIST[i]["nome"] + ": vença a Missão " + str(req + 1),
 			Color(0.85, 0.85, 1), 22)
 		som.tocar("sem_municao")
 
@@ -369,6 +424,9 @@ func _cycle_power(dir: int) -> void:
 	for passo in Powers.LIST.size():
 		power_idx = (power_idx + dir + Powers.LIST.size()) % Powers.LIST.size()
 		if _power_unlocked(power_idx):
+			toast_idx = power_idx
+			toast_t = 1.2
+			som.tocar("clique", 1.3, -6.0)
 			return
 
 func _input(event: InputEvent) -> void:
@@ -452,12 +510,13 @@ func _tap(m: Vector2) -> void:
 		"select":
 			for i in Levels.MISSIONS.size():
 				if _mission_card_rect(i).has_point(m):
+					select_foco = i
 					if i <= unlocked:
 						som.tocar("clique")
 						start_game(i)
 					else:
 						som.tocar("sem_municao")
-						_show_msg("Bloqueada! Complete a missao anterior.")
+						_show_msg("Bloqueada! Vença a Missão " + str(i) + " primeiro.")
 					return
 		"play":
 			var slot := _hotbar_slot_at(m)
@@ -513,7 +572,7 @@ func _handle_touch(event: InputEventScreenTouch) -> void:
 			som.alternar_mudo()
 			_save()
 			return
-		if pos.distance_to(jump_btn) < 62.0:
+		if pos.distance_to(jump_btn) < 82.0:
 			touch_jump_held = true
 			p_jump_buffer = 0.14
 			return
@@ -536,7 +595,7 @@ func _handle_touch(event: InputEventScreenTouch) -> void:
 			touch_firing = false
 			aim_knob = Vector2.ZERO
 			aim_center = Vector2(VIEW_W - 150, VIEW_H - 140)
-		if pos.distance_to(jump_btn) < 80.0:
+		if pos.distance_to(jump_btn) < 96.0:
 			touch_jump_held = false
 
 func _handle_drag(event: InputEventScreenDrag) -> void:
@@ -562,15 +621,55 @@ func _process(delta: float) -> void:
 	if Engine.time_scale < 1.0 and Time.get_ticks_msec() >= hitstop_until:
 		Engine.time_scale = 1.0
 	time += delta
+	if state != prev_state:
+		prev_state = state
+		fade_t = 0.25 # transicao curta entre telas
+	if fade_t > 0.0:
+		fade_t -= delta
+	if banner_t > 0.0:
+		banner_t -= delta
+	if toast_t > 0.0:
+		toast_t -= delta
+	combo_pop = maxf(0.0, combo_pop - delta * 6.0)
+	score_pulse = maxf(0.0, score_pulse - delta * 3.0)
+	crystal_pulse = maxf(0.0, crystal_pulse - delta * 3.0)
+	if score != prev_score:
+		prev_score = score
+		score_pulse = 1.0
+	# ghost damage: barra real cai na hora, fantasma drena depois
+	if hp_ghost > p_hp:
+		hp_ghost_t += delta
+		if hp_ghost_t > 0.45:
+			hp_ghost = maxf(p_hp, hp_ghost - p_hp_max * 1.4 * delta)
+	else:
+		hp_ghost = p_hp
+		hp_ghost_t = 0.0
+	if boss_active and boss_ghost > float(boss["hp"]):
+		boss_ghost_t += delta
+		if boss_ghost_t > 0.4:
+			boss_ghost = maxf(float(boss["hp"]), boss_ghost - float(boss["hp_max"]) * 0.55 * delta)
+	elif boss_active:
+		boss_ghost = float(boss["hp"])
+		boss_ghost_t = 0.0
+	if boss_active:
+		boss_bar_t = minf(1.0, boss_bar_t + delta / 0.8)
+	# mola do squash/stretch
+	p_squash_vel += (-p_squash * 220.0 - p_squash_vel * 16.0) * delta
+	p_squash = clampf(p_squash + p_squash_vel * delta, -0.8, 0.9)
+	cam_kick = cam_kick.move_toward(Vector2.ZERO, 60.0 * delta)
+	for i in range(afterimages.size() - 1, -1, -1):
+		afterimages[i]["t"] -= delta
+		if afterimages[i]["t"] <= 0.0:
+			afterimages.remove_at(i)
 	if msg_t > 0.0:
 		msg_t -= delta
+	trauma = maxf(0.0, trauma - 1.15 * delta)
 	if shake_t > 0.0:
 		shake_t -= delta
-		var m: float = shake_mag * clampf(shake_t / 0.25, 0.0, 1.0)
-		shake_off = Vector2(randf_range(-m, m), randf_range(-m, m) * 0.7)
 		if shake_t <= 0.0:
 			shake_mag = 0.0
-			shake_off = Vector2.ZERO
+	var sm: float = trauma * trauma * 15.0
+	shake_off = Vector2(randf_range(-sm, sm), randf_range(-sm, sm) * 0.7) + cam_kick
 	if state == "play":
 		mission_time += delta
 		if combo_t > 0.0:
@@ -650,6 +749,13 @@ func _update_player(delta: float) -> void:
 				"color":Color(0.9, 0.96, 1.0, 0.8), "r":2.4})
 	if move != 0.0:
 		p_facing = int(sign(move))
+	if (p_ground and abs(p_vel.x) > 200.0 and int(time * 24.0) % 2 == 0) or flying > 0.0:
+		particles.append({"pos":p_pos + Vector2(-p_facing * 30, -randf_range(60, 120)),
+			"vel":Vector2(-p_vel.x * 0.25, randf_range(-16, 26)), "t":0.42,
+			"color":Color(0.45, 0.55, 1.0, 0.55), "r":3.4})
+	if flying > 0.0 and int(time * 18.0) % 3 == 0:
+		afterimages.append({"pos":p_pos, "frame":"mage_shoot",
+			"flip":p_facing < 0, "t":0.3, "cor":Color(1, 0.85, 0.4, 0.32)})
 	if flying > 0.0:
 		flying -= delta
 		var vy := 0.0
@@ -681,12 +787,16 @@ func _update_player(delta: float) -> void:
 				p_coyote = 0.0
 				p_ground = false
 				p_jumps = 1
+				p_squash = -0.55 # estica ao sair do chao
 				som.tocar("pulo", 1.0, -4.0)
 				_burst(p_pos, Color(0.85, 0.88, 1.0, 0.8), 7, 130.0)
 			elif _up("pulo_duplo") > 0 and p_jumps < 2:
 				p_vel.y = -820.0
 				p_jump_buffer = 0.0
 				p_jumps = 2
+				p_squash = -0.6
+				afterimages.append({"pos":p_pos, "frame":"mage_jump",
+					"flip":p_facing < 0, "t":0.32, "cor":Color(0.55, 0.85, 1, 0.4)})
 				som.tocar("pulo_duplo", 1.0, -4.0)
 				_burst(p_pos + Vector2(0, -6), Color(0.7, 0.9, 1.0), 16, 220.0)
 	var old_feet := p_pos.y
@@ -738,6 +848,7 @@ func _update_player(delta: float) -> void:
 	if p_ground:
 		p_jumps = 0
 		if not was_ground and fall_speed > 520.0:
+			p_squash = clampf(fall_speed / 1100.0, 0.35, 0.8) # achata no pouso
 			_burst(p_pos, Color(0.85, 0.86, 0.95, 0.85), 12, 190.0)
 	if was_ground and not p_ground and p_vel.y >= 0.0:
 		p_coyote = 0.12
@@ -757,7 +868,7 @@ func _update_player(delta: float) -> void:
 	if p_shoot_cd <= 0.0 and not p_crouch:
 		if touch_mode:
 			if touch_firing:
-				_shoot(touch_aim)
+				_shoot(_mira_assistida(touch_aim))
 		else:
 			var mouse := get_global_mouse_position()
 			var want_shoot := (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) \
@@ -771,9 +882,34 @@ func _update_player(delta: float) -> void:
 				_shoot(dir.normalized())
 	if p_pos.x > 3620.0 and not boss_active and not boss_defeated:
 		boss_active = true
+		boss_bar_t = 0.0
+		boss_ghost = float(boss["hp"])
 		som.tocar("chefao")
 		_shake(7.0, 0.4)
-		_show_msg(Levels.MISSIONS[mission_idx]["boss"].to_upper() + "!")
+		_banner(Levels.MISSIONS[mission_idx]["boss"].to_upper(),
+			"Observe o aviso vermelho e desvie!")
+
+func _mira_assistida(dir: Vector2) -> Vector2:
+	# magnetismo leve: inimigo proximo dentro de um cone puxa a mira um pouco
+	var origem := p_pos + Vector2(p_facing * 36.0, -88.0)
+	var melhor: Vector2 = dir
+	var melhor_ang := deg_to_rad(15.0)
+	var alvos: Array = []
+	for e in enemies:
+		if not e.get("morto", false):
+			alvos.append(e["pos"] + Vector2(0, -38))
+	if boss_active:
+		alvos.append(boss["pos"] + Vector2(0, -70))
+	for alvo in alvos:
+		var para: Vector2 = alvo - origem
+		if para.length() > 760.0 or para.length() < 30.0:
+			continue
+		var ang: float = abs(dir.angle_to(para.normalized()))
+		if ang < melhor_ang:
+			melhor_ang = ang
+			melhor = dir.rotated(clampf(dir.angle_to(para.normalized()),
+				-deg_to_rad(10.0), deg_to_rad(10.0)))
+	return melhor.normalized()
 
 func _shoot(dir: Vector2) -> void:
 	var pw: Dictionary = Powers.LIST[power_idx]
@@ -782,7 +918,7 @@ func _shoot(dir: Vector2) -> void:
 		p_shoot_cd = 0.3
 		return
 	if ammo[power_idx] == 0:
-		_popup(p_pos + Vector2(0, -130), "SEM MUNICAO", Color(1, 0.6, 0.4), 22)
+		_popup(p_pos + Vector2(0, -130), "SEM MUNIÇÃO", Color(1, 0.6, 0.4), 22)
 		som.tocar("sem_municao")
 		p_shoot_cd = 0.3
 		return
@@ -792,6 +928,7 @@ func _shoot(dir: Vector2) -> void:
 		p_shoot_cd = 0.3
 		return
 	p_shoot_cd = pw["cd"]
+	cam_kick = -dir * 3.0
 	if ammo[power_idx] > 0:
 		ammo[power_idx] -= 1
 	var origin := p_pos + Vector2(p_facing * 36.0, -88.0)
@@ -880,7 +1017,10 @@ func _damage_boss(dano_base: float) -> void:
 		return
 	var roll := _roll_crit(dano_base)
 	var dano: float = roll[0]
+	if boss["fase"] == "recuperacao":
+		dano *= 1.5 # janela de punicao: desviar bem tem premio
 	boss["hp"] -= dano
+	boss_ghost_t = 0.0
 	boss["hit_t"] = 0.12
 	_add_combo(1)
 	som.tocar("acerto", 0.8, -5.0)
@@ -895,7 +1035,7 @@ func _damage_boss(dano_base: float) -> void:
 		boss["enfureceu"] = true
 		som.tocar("chefao", 1.25)
 		_shake(8.0, 0.4)
-		_popup(boss["pos"] + Vector2(0, -250), "O CHEFAO ENFURECEU!", Color(1, 0.45, 0.45), 36)
+		_popup(boss["pos"] + Vector2(0, -250), "O CHEFÃO ENFURECEU!", Color(1, 0.45, 0.45), 36)
 		_burst(boss["pos"] + Vector2(0, -80), Color(1, 0.4, 0.4), 40, 420.0)
 	if boss["hp"] <= 0.0:
 		_win_mission()
@@ -913,9 +1053,11 @@ func _win_mission() -> void:
 	# estrelas: 1 por vencer, +1 rapido/sem morrer muito, +1 coletando bem
 	win_stars = 1
 	var par: float = Levels.MISSIONS[mission_idx]["tempo_par"]
-	if mission_time <= par and deaths <= 1:
+	win_rapido = mission_time <= par and deaths <= 1
+	win_coleta = crystals_total > 0 and float(crystals_got) / float(crystals_total) >= 0.7
+	if win_rapido:
 		win_stars += 1
-	if crystals_total > 0 and float(crystals_got) / float(crystals_total) >= 0.7:
+	if win_coleta:
 		win_stars += 1
 	first_clear = stars[mission_idx] == 0
 	stars[mission_idx] = maxi(stars[mission_idx], win_stars)
@@ -923,7 +1065,7 @@ func _win_mission() -> void:
 	unlocked_now = ""
 	if mission_idx == unlocked and mission_idx < 5:
 		unlocked = mission_idx + 1
-		unlocked_now = "Nova missao liberada: " + Levels.MISSIONS[unlocked]["nome"].split(" - ")[1]
+		unlocked_now = "Nova missão liberada: " + Levels.MISSIONS[unlocked]["nome"].split(" - ")[1]
 		for i in Powers.LIST.size():
 			if int(Powers.LIST[i]["desbloqueio"]) == mission_idx:
 				unlocked_now += "\nNovo poder: " + Powers.LIST[i]["nome"] + " (tecla " + Powers.LIST[i]["tecla"] + ")"
@@ -935,10 +1077,25 @@ func _win_mission() -> void:
 func _after_win() -> void:
 	som.tocar("clique")
 	if first_clear:
-		# escolha 1 entre 3 melhorias (so na primeira vez que vence a missao)
-		var pool: Array = UPGRADE_POOL.duplicate()
-		pool.shuffle()
-		upgrade_choices = pool.slice(0, 3)
+		# 1 ofensiva + 1 mobilidade/defesa + 1 livre; nunca NOVA antes de
+		# a NOVA desbloquear (carta morta nao entra)
+		var nova_ok: bool = _power_unlocked(7)
+		var ofensivas: Array = []
+		var suporte: Array = []
+		for u in UPGRADE_POOL:
+			if u["id"] == "nova" and not nova_ok:
+				continue
+			if u["cat"] == "ofensiva":
+				ofensivas.append(u)
+			else:
+				suporte.append(u)
+		ofensivas.shuffle()
+		suporte.shuffle()
+		upgrade_choices = [ofensivas[0], suporte[0]]
+		var resto: Array = ofensivas.slice(1) + suporte.slice(1)
+		resto.shuffle()
+		upgrade_choices.append(resto[0])
+		upgrade_choices.shuffle()
 		state = "upgrade"
 	else:
 		state = "select"
@@ -960,6 +1117,8 @@ func _hurt(dano: float, ignore_invuln: bool = false) -> void:
 	if p_invuln > 0.0 and not ignore_invuln:
 		return
 	p_hp -= dano
+	hp_ghost_t = 0.0
+	p_squash = 0.65
 	p_invuln = 1.0
 	combo = 0
 	combo_t = 0.0
@@ -978,7 +1137,7 @@ func _hurt(dano: float, ignore_invuln: bool = false) -> void:
 			p_hp = p_hp_max
 			p_pos = checkpoint
 			p_vel = Vector2.ZERO
-			_show_msg("Voce caiu! Vidas restantes: " + str(lives))
+			_show_msg("Você caiu! Vidas restantes: " + str(lives))
 
 func _update_enemies(delta: float) -> void:
 	var vel_mult: float = Levels.MISSIONS[mission_idx]["escala_vel"]
@@ -1120,6 +1279,7 @@ func _update_boss(delta: float) -> void:
 					boss["ataque"] = opcoes[randi() % opcoes.size()]
 					boss["fase"] = "telegrafo"
 					boss["tele_t"] = 0.75 if enfurecido else 0.95
+					boss["tele_total"] = boss["tele_t"]
 					boss["alvo_x"] = p_pos.x
 					som.tocar("telegrafo")
 			else:
@@ -1133,10 +1293,14 @@ func _update_boss(delta: float) -> void:
 				_boss_attack()
 		"ataque":
 			if boss["ground"]:
-				boss["fase"] = "persegue"
-				boss["t"] = 0.0
+				_boss_recuperacao()
 			else:
 				_boss_air(delta)
+		"recuperacao":
+			boss["t"] -= delta
+			if boss["t"] <= 0.0:
+				boss["fase"] = "persegue"
+				boss["t"] = 0.0
 	boss["pos"].x = clamp(boss["pos"].x, 3560.0, WORLD_W - 120.0)
 	if (boss["pos"] + Vector2(0, -60)).distance_to(p_pos + Vector2(0, -50)) < 105.0:
 		_hurt(20.0)
@@ -1152,6 +1316,12 @@ func _boss_air(delta: float) -> void:
 		_burst(boss["pos"], Color(0.7, 0.6, 0.9), 26, 340.0)
 		if abs(p_pos.x - boss["pos"].x) < 160.0 and p_ground:
 			_hurt(20.0)
+
+func _boss_recuperacao() -> void:
+	boss["fase"] = "recuperacao"
+	boss["t"] = 0.9
+	_popup(boss["pos"] + Vector2(0, -235), "ABERTO!", COR_OURO, 38)
+	som.tocar("desbloqueio", 1.4, -8.0)
 
 func _boss_attack() -> void:
 	var enfurecido: bool = boss["enfureceu"]
@@ -1172,16 +1342,14 @@ func _boss_attack() -> void:
 				enemy_shots.append({"pos":boss["pos"] + Vector2(boss["dir"] * 70, -90),
 					"vel":d.rotated(k * 0.2) * 450.0, "t":3.0})
 			som.tocar("fogo", 0.8)
-			boss["fase"] = "persegue"
-			boss["t"] = 0.4
+			_boss_recuperacao()
 		"reforcos":
 			var quantos := 2 if enfurecido else 1
 			for k in quantos:
 				_spawn("spider", boss["pos"].x - 180.0 - k * 90.0, GROUND_Y)
-			_popup(boss["pos"] + Vector2(0, -210), "CHAMOU REFORCOS!", Color(1, 0.6, 0.6), 26)
+			_popup(boss["pos"] + Vector2(0, -210), "CHAMOU REFORÇOS!", Color(1, 0.6, 0.6), 26)
 			som.tocar("chefao", 1.3, -6.0)
-			boss["fase"] = "persegue"
-			boss["t"] = 0.4
+			_boss_recuperacao()
 
 func _update_pickups() -> void:
 	for i in range(pickups.size() - 1, -1, -1):
@@ -1197,7 +1365,7 @@ func _update_pickups() -> void:
 						if ammo[j] >= 0 and _power_unlocked(j):
 							ammo[j] += 15
 					som.tocar("coleta", 0.9)
-					_popup(p_pos + Vector2(0, -140), "+MUNICAO", Color(1, 0.9, 0.4), 28)
+					_popup(p_pos + Vector2(0, -140), "+MUNIÇÃO", Color(1, 0.9, 0.4), 28)
 				"vassoura":
 					flying = 14.0
 					som.tocar("vassoura")
@@ -1212,6 +1380,7 @@ func _update_pickups() -> void:
 		if c["pos"].distance_to(p_pos + Vector2(0, -55)) < 58.0:
 			crystals_got += 1
 			total_crystals += 1
+			crystal_pulse = 1.0
 			special_meter = min(100.0, special_meter + (14.0 if c["grande"] else 4.0))
 			var pontos := int(round((150.0 if c["grande"] else 25.0) * _combo_mult()))
 			score += pontos
@@ -1228,6 +1397,7 @@ func _update_pickups() -> void:
 			crystals.remove_at(i)
 
 # ---------------- desenho ----------------
+
 func _draw() -> void:
 	draw_set_transform(shake_off, 0, Vector2.ONE)
 	_draw_background()
@@ -1236,15 +1406,18 @@ func _draw() -> void:
 		_draw_title()
 		_draw_mute_btn()
 		_draw_portrait_hint()
+		_draw_fade()
 		return
 	if state == "select":
 		_draw_select()
 		_draw_mute_btn()
 		_draw_portrait_hint()
+		_draw_fade()
 		return
 	draw_set_transform(shake_off, 0, Vector2.ONE)
 	_draw_world()
 	draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+	_draw_vinheta()
 	_draw_hud()
 	if touch_mode and state in ["play", "pause"]:
 		_draw_touch_controls()
@@ -1256,37 +1429,105 @@ func _draw() -> void:
 		_draw_over()
 	elif state == "upgrade":
 		_draw_upgrade()
-	if msg_t > 0.0 and state == "play":
-		_center_text(msg, 36, Color(1, 0.92, 0.6), -178)
+	if banner_t > 0.0 and state == "play":
+		_draw_banner()
+	elif msg_t > 0.0 and state == "play":
+		_center_text(msg, 34, Color(1, 0.92, 0.6), -178)
 	_draw_portrait_hint()
+	_draw_fade()
+
+func _draw_fade() -> void:
+	if fade_t > 0.0:
+		draw_rect(Rect2(0, 0, VIEW_W, VIEW_H),
+			Color(0.02, 0.02, 0.06, clampf(fade_t / 0.25, 0.0, 1.0) * 0.85))
+
+func _draw_vinheta() -> void:
+	# vinheta sutil empurra o olho pro centro; vermelha pulsante = vida baixa
+	var baixa: bool = state == "play" and p_hp > 0.0 and p_hp < p_hp_max * 0.28
+	var pulso: float = 0.5 + 0.5 * sin(time * 5.0) if baixa else 0.0
+	for i in 7:
+		var a: float = 0.05 * (7 - i)
+		var cor := Color(0.55, 0.05, 0.08, a * (0.4 + pulso)) if baixa \
+			else Color(0.02, 0.02, 0.07, a)
+		var m := float(i * 14)
+		draw_rect(Rect2(0, m, VIEW_W, 14), cor)
+		draw_rect(Rect2(0, VIEW_H - m - 14, VIEW_W, 14), cor)
+		draw_rect(Rect2(m, 0, 14, VIEW_H), cor)
+		draw_rect(Rect2(VIEW_W - m - 14, 0, 14, VIEW_H), cor)
+
+func _draw_banner() -> void:
+	var a: float = clampf(minf(banner_t, 2.4 - banner_t + 0.25) / 0.25, 0.0, 1.0)
+	var w: float = maxf(font.get_string_size(banner_titulo, HORIZONTAL_ALIGNMENT_LEFT, -1, 42).x,
+		font.get_string_size(banner_sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x) + 90.0
+	var r := Rect2((VIEW_W - w) / 2.0, 118, w, 92)
+	_draw_panel(r, Color(COR_PAINEL.r, COR_PAINEL.g, COR_PAINEL.b, 0.82 * a))
+	var tw: float = font.get_string_size(banner_titulo, HORIZONTAL_ALIGNMENT_LEFT, -1, 42).x
+	draw_string(font, Vector2((VIEW_W - tw) / 2.0, 162), banner_titulo,
+		HORIZONTAL_ALIGNMENT_LEFT, -1, 42, Color(1, 0.9, 0.55, a))
+	if banner_sub != "":
+		var sw: float = font.get_string_size(banner_sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
+		draw_string(font, Vector2((VIEW_W - sw) / 2.0, 194), banner_sub,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(0.9, 0.92, 1, a))
+
+
+func _texto(t: String, pos: Vector2, size: int, color: Color) -> void:
+	# contorno forte: texto sempre legivel sobre qualquer cenario
+	for d in [Vector2(-2, 0), Vector2(2, 0), Vector2(0, -2), Vector2(0, 2), Vector2(2, 2)]:
+		draw_string(font, pos + d, t, HORIZONTAL_ALIGNMENT_LEFT, -1, size,
+			Color(0.02, 0.02, 0.06, 0.9))
+	draw_string(font, pos, t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+
+func _largura(t: String, size: int) -> float:
+	return font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 
 func _center_text(t: String, size: int, color: Color, dy: float = 0.0) -> void:
-	var w: float = font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-	draw_string(font, Vector2((VIEW_W - w) / 2.0 + 2, VIEW_H / 2.0 + dy + 2), t,
-		HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(0, 0, 0, 0.75))
-	draw_string(font, Vector2((VIEW_W - w) / 2.0, VIEW_H / 2.0 + dy), t,
-		HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+	_texto(t, Vector2((VIEW_W - _largura(t, size)) / 2.0, VIEW_H / 2.0 + dy), size, color)
+
+func _draw_panel(r: Rect2, bg: Color = COR_PAINEL, borda: Color = COR_OURO) -> void:
+	# placa escura semi-transparente, borda dourada fina, losangos nos cantos
+	draw_rect(r, bg)
+	draw_rect(r, borda, false, 2.0)
+	draw_line(r.position + Vector2(6, 5), r.position + Vector2(r.size.x - 6, 5),
+		Color(borda.r, borda.g, borda.b, 0.45), 1.5)
+	for c in [r.position, r.position + Vector2(r.size.x, 0),
+			r.position + Vector2(0, r.size.y), r.position + r.size]:
+		var pts := PackedVector2Array([c + Vector2(0, -6), c + Vector2(6, 0),
+			c + Vector2(0, 6), c + Vector2(-6, 0)])
+		draw_colored_polygon(pts, borda)
+
+func _draw_heart(c: Vector2, s: float, cheio: bool) -> void:
+	var cor := Color(0.95, 0.35, 0.45) if cheio else Color(0.3, 0.3, 0.42, 0.8)
+	draw_circle(c + Vector2(-s * 0.42, -s * 0.25), s * 0.5, cor)
+	draw_circle(c + Vector2(s * 0.42, -s * 0.25), s * 0.5, cor)
+	draw_colored_polygon(PackedVector2Array([c + Vector2(-s * 0.88, -s * 0.05),
+		c + Vector2(s * 0.88, -s * 0.05), c + Vector2(0, s)]), cor)
+
 
 func _text_at(t: String, pos: Vector2, size: int, color: Color) -> void:
-	draw_string(font, pos + Vector2(2, 2), t, HORIZONTAL_ALIGNMENT_LEFT, -1, size,
-		Color(0, 0, 0, 0.75))
-	draw_string(font, pos, t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+	_texto(t, pos, size, color)
+
 
 func _button(r: Rect2, label: String, size: int = 30) -> void:
 	var hover := r.has_point(get_global_mouse_position()) and not touch_mode
-	draw_rect(r, Color(0.16, 0.12, 0.34, 0.95) if hover else Color(0.09, 0.08, 0.22, 0.95))
-	draw_rect(r, Color(1, 0.84, 0.32), false, 3.0)
-	var w: float = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-	draw_string(font, Vector2(r.get_center().x - w / 2.0, r.get_center().y + size * 0.36),
-		label, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color.WHITE)
+	var rr := r
+	if hover:
+		rr.position.x += 8.0 # desliza e brilha ao passar o mouse / tocar
+	_draw_panel(rr, Color(0.18, 0.14, 0.38, 0.96) if hover else Color(0.09, 0.08, 0.22, 0.95),
+		COR_OURO if hover else Color(0.72, 0.62, 0.35))
+	if hover:
+		var c := Vector2(rr.position.x - 16, rr.get_center().y)
+		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -8), c + Vector2(8, 0),
+			c + Vector2(0, 8), c + Vector2(-8, 0)]), COR_OURO)
+	_texto(label, Vector2(rr.get_center().x - _largura(label, size) / 2.0,
+		rr.get_center().y + size * 0.36), size, Color(1, 0.95, 0.8) if hover else COR_TEXTO)
+
 
 func _draw_mute_btn() -> void:
 	var r := _mute_rect()
-	draw_rect(r, Color(0.09, 0.08, 0.22, 0.9))
-	draw_rect(r, Color(0.95, 0.78, 0.35), false, 2.0)
-	_text_at("SOM", r.position + Vector2(7, 20), 15, Color.WHITE)
-	_text_at("OFF" if som.mudo else "ON", r.position + Vector2(10, 38), 15,
-		Color(1, 0.55, 0.55) if som.mudo else Color(0.55, 1, 0.65))
+	_draw_panel(r, Color(0.09, 0.08, 0.22, 0.9))
+	_texto("SOM", r.position + Vector2(7, 20), 15, COR_TEXTO)
+	_texto("OFF" if som.mudo else "ON", r.position + Vector2(10, 38), 15,
+		Color(1, 0.55, 0.55) if som.mudo else COR_CURA)
 
 func _draw_portrait_hint() -> void:
 	if not touch_mode:
@@ -1339,62 +1580,134 @@ func _draw_lock(center: Vector2, s: float) -> void:
 	draw_rect(Rect2(center + Vector2(-s * 0.07, s * 0.08), Vector2(s * 0.14, s * 0.3)),
 		Color(0.25, 0.18, 0.08))
 
+
 func _draw_select() -> void:
 	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.04, 0.03, 0.12, 0.55))
-	_center_text("ESCOLHA A MISSAO", 54, Color(1, 0.84, 0.32), -268)
+	_center_text("ESCOLHA A MISSÃO", 52, COR_OURO, -270)
 	var total_stars := 0
-	for s in stars:
-		total_stars += int(s)
-	_text_at("Cristais: " + str(total_crystals) + "   Estrelas: " + str(total_stars) + "/18",
-		Vector2(46, 92), 22, Color(0.75, 0.95, 1))
+	for st in stars:
+		total_stars += int(st)
+	_draw_panel(Rect2(40, 58, 330, 40))
+	_texto("Cristais: " + str(total_crystals) + "   Estrelas: " + str(total_stars) + "/18",
+		Vector2(58, 86), 21, Color(0.75, 0.95, 1))
+	# foco: hover do mouse ou ultima tocada
+	if not touch_mode:
+		for i in Levels.MISSIONS.size():
+			if _mission_card_rect(i).has_point(get_global_mouse_position()):
+				select_foco = i
+	# trilha ligando os 6 nos: acesa ate onde ja foi, apagada no futuro
+	var centros: Array = []
+	for i in Levels.MISSIONS.size():
+		var cr := _mission_card_rect(i)
+		centros.append(Vector2(cr.get_center().x, cr.position.y - 12))
+	for i in range(centros.size() - 1):
+		var a: Vector2 = centros[i]
+		var b: Vector2 = centros[i + 1]
+		var acesa: bool = i < unlocked
+		var passos := 26
+		for k in passos:
+			if k % 2 == 0:
+				var p0: Vector2 = a.lerp(b, float(k) / passos)
+				var p1: Vector2 = a.lerp(b, float(k + 1) / passos)
+				draw_line(p0, p1, COR_OURO if acesa else Color(0.62, 0.62, 0.78, 0.9),
+					5.0 if acesa else 3.0)
 	for i in Levels.MISSIONS.size():
 		var m: Dictionary = Levels.MISSIONS[i]
 		var r := _mission_card_rect(i)
 		var locked := i > unlocked
-		var hover := r.has_point(get_global_mouse_position()) and not touch_mode and not locked
+		var vencida: bool = int(stars[i]) > 0
+		var atual: bool = i == unlocked and not vencida
+		var foco: bool = i == select_foco
 		draw_texture_rect(tex["bg_" + m["fundo"]], r, false,
-			Color(0.32, 0.32, 0.42) if locked else Color.WHITE)
-		draw_rect(r, Color(1, 0.84, 0.32) if hover else Color(0.55, 0.5, 0.75),
-			false, 4.0 if hover else 2.0)
+			Color(0.30, 0.30, 0.40) if locked else Color.WHITE)
 		if locked:
 			draw_rect(r, Color(0.03, 0.02, 0.1, 0.45))
-			_draw_lock(r.get_center() + Vector2(0, -34), 52.0)
-			var aviso := "Complete a missao anterior"
-			var aw: float = font.get_string_size(aviso, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
-			draw_string(font, Vector2(r.get_center().x - aw / 2.0, r.get_center().y + 44),
-				aviso, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(0.92, 0.94, 1))
+		var borda := Color(0.55, 0.5, 0.75)
+		var esp := 2.0
+		if vencida:
+			borda = COR_OURO
+			esp = 3.0
+		if atual:
+			borda = Color(1, 0.92, 0.55, 0.75 + 0.25 * sin(time * 4.0))
+			esp = 4.5
+		if foco:
+			borda = COR_OURO
+			esp = 5.0
+		draw_rect(r, borda, false, esp)
+		if locked:
+			_draw_lock(r.get_center() + Vector2(0, -36), 50.0)
+			var aviso := "Vença a Missão " + str(i)
+			_texto(aviso, Vector2(r.get_center().x - _largura(aviso, 23) / 2.0,
+				r.get_center().y + 38), 23, COR_TEXTO)
 		else:
-			for s in 3:
-				_draw_star(r.position + Vector2(30 + s * 40, 30), 16.0, s < int(stars[i]))
+			for st in 3:
+				_draw_star(r.position + Vector2(30 + st * 40, 30), 16.0, st < int(stars[i]))
 			if int(best_score[i]) > 0:
 				var rec := "Recorde: " + str(int(best_score[i]))
-				var rw: float = font.get_string_size(rec, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x
-				_text_at(rec, Vector2(r.position.x + r.size.x - rw - 12, r.position.y + 36),
-					19, Color(1, 0.92, 0.6))
+				_texto(rec, Vector2(r.position.x + r.size.x - _largura(rec, 19) - 12,
+					r.position.y + 36), 19, Color(1, 0.92, 0.6))
+			if atual:
+				var selo := Rect2(r.position.x + r.size.x - 96, r.position.y + 48, 84, 30)
+				_draw_panel(selo, Color(0.35, 0.24, 0.04, 0.95))
+				_texto("ATUAL", selo.position + Vector2(14, 22), 18, COR_OURO)
+			elif vencida:
+				_texto("✓ vencida", r.position + Vector2(14, 66), 19, COR_CURA)
 		draw_rect(Rect2(r.position.x, r.position.y + r.size.y - 58, r.size.x, 58),
-			Color(0.05, 0.04, 0.14, 0.88))
+			Color(0.05, 0.04, 0.14, 0.9))
 		var nome: String = str(i + 1) + ". " + m["nome"].split(" - ")[1]
-		draw_string(font, r.position + Vector2(14, r.size.y - 32), nome,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(1, 0.92, 0.6))
-		draw_string(font, r.position + Vector2(14, r.size.y - 8),
-			"Chefao: " + m["boss"].split(",")[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 19,
-			Color(0.88, 0.9, 1))
-	_center_text("Toque num cenario para jogar - missoes com cadeado abrem vencendo a anterior"
-		if touch_mode else "Clique num cenario ou aperte 1 a 6 - Esc volta", 23,
-		Color(0.88, 0.9, 1), 292)
+		_texto(nome, r.position + Vector2(14, r.size.y - 32), 24, Color(1, 0.92, 0.6))
+		_texto("Chefão: " + m["boss"].split(",")[0], r.position + Vector2(14, r.size.y - 8),
+			19, COR_TEXTO_FRACO)
+	# rodape de foco: chefao e poder que a missao libera
+	var fm: Dictionary = Levels.MISSIONS[select_foco]
+	var poder_txt := "nenhum poder novo"
+	for pw in Powers.LIST:
+		if int(pw["desbloqueio"]) == select_foco:
+			poder_txt = "libera o poder " + pw["nome"]
+	var rodape: String = fm["nome"] + "  ·  Chefão: " + fm["boss"].split(",")[0] + "  ·  " + poder_txt
+	if select_foco > unlocked:
+		rodape += "  ·  Vença a Missão " + str(select_foco) + " para abrir"
+	var rw: float = _largura(rodape, 21) + 44.0
+	_draw_panel(Rect2((VIEW_W - rw) / 2.0, VIEW_H - 46, rw, 38))
+	_texto(rodape, Vector2((VIEW_W - _largura(rodape, 21)) / 2.0, VIEW_H - 20), 21, COR_TEXTO)
 	if msg_t > 0.0:
 		_center_text(msg, 26, Color(1, 0.75, 0.55), -228)
 
+
 func _sprite(name: String, center_bottom: Vector2, w: float, h: float,
-		flip: bool = false, modulate: Color = Color.WHITE) -> void:
+		flip: bool = false, modulate: Color = Color.WHITE,
+		sx: float = 1.0, sy: float = 1.0, rot: float = 0.0) -> void:
 	var t: Texture2D = tex[name]
-	var r := Rect2(center_bottom.x - camera_x - w / 2.0, center_bottom.y - h, w, h)
-	if flip:
-		draw_set_transform(Vector2(r.position.x + w, r.position.y) + shake_off, 0, Vector2(-1, 1))
-		draw_texture_rect(t, Rect2(0, 0, w, h), false, modulate)
+	var ww := w * sx
+	var hh := h * sy
+	var base := Vector2(center_bottom.x - camera_x, center_bottom.y)
+	if rot != 0.0:
+		draw_set_transform(base + shake_off, rot, Vector2(-1 if flip else 1, 1))
+		draw_texture_rect(t, Rect2(-ww / 2.0, -hh, ww, hh), false, modulate)
+		draw_set_transform(shake_off, 0, Vector2.ONE)
+	elif flip:
+		draw_set_transform(Vector2(base.x + ww / 2.0, base.y - hh) + shake_off, 0, Vector2(-1, 1))
+		draw_texture_rect(t, Rect2(0, 0, ww, hh), false, modulate)
 		draw_set_transform(shake_off, 0, Vector2.ONE)
 	else:
-		draw_texture_rect(t, r, false, modulate)
+		draw_texture_rect(t, Rect2(base.x - ww / 2.0, base.y - hh, ww, hh), false, modulate)
+
+func _sprite_contorno(name: String, center_bottom: Vector2, w: float, h: float,
+		flip: bool = false, modulate: Color = Color.WHITE,
+		sx: float = 1.0, sy: float = 1.0, rot: float = 0.0) -> void:
+	# copias deslocadas em silhueta escura atras: separa do fundo qualquer
+	var sil := Color(0.04, 0.04, 0.10, 0.85)
+	for d in [Vector2(-3, 0), Vector2(3, 0), Vector2(0, -3), Vector2(0, 3)]:
+		_sprite(name, center_bottom + d, w, h, flip, sil, sx, sy, rot)
+	_sprite(name, center_bottom, w, h, flip, modulate, sx, sy, rot)
+
+func _sombra_blob(pos_mundo: Vector2, raio: float, chao_y: float = GROUND_Y) -> void:
+	var altura: float = clampf(chao_y - pos_mundo.y, 0.0, 420.0)
+	var k: float = clampf(1.0 - altura / 520.0, 0.35, 1.0)
+	draw_set_transform(Vector2(pos_mundo.x - camera_x, chao_y + 6) + shake_off,
+		0, Vector2(1, 0.24))
+	draw_circle(Vector2.ZERO, raio * k, Color(0.02, 0.02, 0.06, 0.42 * k))
+	draw_set_transform(shake_off, 0, Vector2.ONE)
 
 func _draw_world() -> void:
 	var m: Dictionary = Levels.MISSIONS[mission_idx]
@@ -1473,18 +1786,22 @@ func _draw_world() -> void:
 	if boss_active and boss["fase"] == "telegrafo":
 		var pisca: float = 0.45 + 0.4 * sin(time * 22.0)
 		_popup_telegrafo(pisca)
-	# inimigos
+	# inimigos (sombra blob + contorno escuro: leitura sobre qualquer fundo)
 	for e in enemies:
+		if e["tipo"] in ["spider", "knight"]:
+			_sombra_blob(e["pos"], 52.0)
+		elif e["tipo"] == "ghost":
+			_sombra_blob(e["pos"] + Vector2(0, 40), 40.0)
 		var flash: Color = Color(2.2, 1.4, 1.4) if e["hit_t"] > 0.0 else Color.WHITE
 		var flip: bool = e["dir"] < 0
 		match e["tipo"]:
-			"spider": _sprite("spider", e["pos"], 142, 96, flip, flash)
-			"ghost": _sprite("ghost", e["pos"] + Vector2(0, 8), 110, 134, flip,
+			"spider": _sprite_contorno("spider", e["pos"], 142, 96, flip, flash)
+			"ghost": _sprite_contorno("ghost", e["pos"] + Vector2(0, 8), 110, 134, flip,
 				Color(flash.r, flash.g, flash.b, 0.88))
 			"bat":
 				var fr: String = "bat1" if int(e["t"] * 9.0) % 2 == 0 else "bat2"
-				_sprite(fr, e["pos"] + Vector2(0, 30), 124, 74, flip, flash)
-			"knight": _sprite("knight", e["pos"], 132, 168, flip, flash)
+				_sprite_contorno(fr, e["pos"] + Vector2(0, 30), 124, 74, flip, flash)
+			"knight": _sprite_contorno("knight", e["pos"], 132, 168, flip, flash)
 		if e["hp"] < e["hp_max"]:
 			var bw := 64.0
 			var bp: Vector2 = e["pos"] - Vector2(camera_x + bw / 2.0, 128 if e["tipo"] == "knight" else 104)
@@ -1502,6 +1819,7 @@ func _draw_world() -> void:
 		draw_set_transform(shake_off, 0, Vector2.ONE)
 	# boss (flash branco ao apanhar; treme no telegrafo)
 	if not boss_defeated:
+		_sombra_blob(boss["pos"], 120.0)
 		var bs: String = Levels.MISSIONS[mission_idx]["boss_sprite"]
 		var bpos: Vector2 = boss["pos"]
 		if boss_active and boss["fase"] == "telegrafo":
@@ -1509,8 +1827,22 @@ func _draw_world() -> void:
 		var bflash: Color = Color(2.0, 1.5, 1.5) if boss["hit_t"] > 0.0 else Color.WHITE
 		if boss["enfureceu"]:
 			bflash = Color(bflash.r, bflash.g * 0.82, bflash.b * 0.82)
-		_sprite(bs, bpos, 345, 238, boss["dir"] < 0, bflash)
+		var bsx := 1.0
+		var bsy := 1.0
+		if boss_active and boss["fase"] == "telegrafo":
+			bsy = 0.92 # abaixa e segura a pose: aviso legivel
+			bsx = 1.06
+		elif boss_active and boss["fase"] == "recuperacao":
+			bsy = 0.94
+			draw_arc(bpos - Vector2(camera_x, 105), 128 + 8 * sin(time * 8.0), 0, TAU, 44,
+				Color(COR_OURO.r, COR_OURO.g, COR_OURO.b, 0.8), 4.0)
+		_sprite_contorno(bs, bpos, 345, 238, boss["dir"] < 0, bflash, bsx, bsy)
+	# afterimages (pulo duplo / vassoura)
+	for ai in afterimages:
+		_sprite(ai["frame"], ai["pos"], 132, 154, ai["flip"],
+			Color(ai["cor"].r, ai["cor"].g, ai["cor"].b, ai["cor"].a * clampf(ai["t"] / 0.32, 0, 1)))
 	# jogador
+	_sombra_blob(p_pos, 46.0, p_pos.y if p_ground else GROUND_Y)
 	var blink := p_invuln > 0.0 and int(time * 16.0) % 2 == 0
 	if not blink:
 		var frame := "mage_idle"
@@ -1524,21 +1856,42 @@ func _draw_world() -> void:
 		if p_shoot_cd > 0.05:
 			frame = "mage_shoot"
 		var h: float = 116.0 if p_crouch else 154.0
-		_sprite(frame, p_pos, 132, h, p_facing < 0)
+		var respira: float = 1.0 + sin(time * 2.2) * 0.012 if p_ground and abs(p_vel.x) < 20.0 else 1.0
+		var inclina: float = clampf(p_vel.x / 340.0, -1.0, 1.0) * 0.07 if p_ground else clampf(p_vel.y / 1400.0, -0.08, 0.1) * p_facing
+		_sprite_contorno(frame, p_pos, 132, h, p_facing < 0, Color.WHITE,
+			1.0 + 0.26 * p_squash, (1.0 - 0.26 * p_squash) * respira, inclina)
+		# gema da varinha = HUD no corpo: cor do poder, cinza em recarga,
+		# dourado pulsante com a NOVA cheia
+		var gema := p_pos - Vector2(camera_x - p_facing * 44.0, 96)
+		var gcor: Color = Powers.LIST[power_idx]["cor"]
+		if special_meter >= 100.0:
+			gcor = Color(1, 0.85, 0.3, 0.75 + 0.25 * sin(time * 9.0))
+		elif p_shoot_cd > 0.03:
+			gcor = Color(0.45, 0.48, 0.58)
+		draw_circle(gema, 13, Color(gcor.r, gcor.g, gcor.b, 0.30))
+		draw_circle(gema, 6.5, gcor)
+		draw_circle(gema, 2.5, Color.WHITE)
 	for b in beams:
 		draw_line(b["a"] - Vector2(camera_x, 0), b["b"] - Vector2(camera_x, 0),
 			Color(1, 0.95, 0.6, 0.9), 13.0)
 		draw_line(b["a"] - Vector2(camera_x, 0), b["b"] - Vector2(camera_x, 0),
 			Color(1, 1, 1, 0.95), 5.0)
 	for s in shots:
+		# tiro do jogador alongado na direcao (forma != perigo redondo)
 		var pos: Vector2 = s["pos"] - Vector2(camera_x, 0)
-		draw_circle(pos, 11, Color(s["cor"].r, s["cor"].g, s["cor"].b, 0.35))
-		draw_circle(pos, 6, s["cor"])
-		draw_circle(pos, 2.5, Color.WHITE)
+		var dir_t: Vector2 = s["vel"].normalized()
+		draw_line(pos - dir_t * 20.0, pos + dir_t * 8.0,
+			Color(s["cor"].r, s["cor"].g, s["cor"].b, 0.45), 9.0)
+		draw_line(pos - dir_t * 14.0, pos + dir_t * 6.0, s["cor"], 5.0)
+		draw_circle(pos, 3.5, Color.WHITE)
 	for s in enemy_shots:
+		# projetil inimigo: grande, vermelho/magenta, nucleo branco, pulso
 		var pos: Vector2 = s["pos"] - Vector2(camera_x, 0)
-		draw_circle(pos, 9, Color(0.55, 1, 0.45, 0.4))
-		draw_circle(pos, 5, Color(0.6, 1, 0.5))
+		var pulso: float = 1.0 + 0.16 * sin(time * 18.0 + pos.x * 0.05)
+		draw_circle(pos, 15.0 * pulso, Color(1, 0.15, 0.45, 0.35))
+		draw_circle(pos, 10.5 * pulso, Color(0.08, 0.02, 0.06))
+		draw_circle(pos, 9.0 * pulso, Color(1, 0.18, 0.38))
+		draw_circle(pos, 4.0 * pulso, Color.WHITE)
 	for pt in particles:
 		draw_circle(pt["pos"] - Vector2(camera_x, 0), pt["r"], pt["color"])
 	for pp in popups:
@@ -1562,240 +1915,428 @@ func _draw_world() -> void:
 		draw_line(mira_pos + Vector2(0, 7), mira_pos + Vector2(0, 22), Color(1, 0.9, 0.4), 2.5)
 		draw_circle(mira_pos, 2.5, Color(1, 0.9, 0.4))
 
+
 func _popup_telegrafo(pisca: float) -> void:
+	# a zona ENCHE conforme o tempo acaba: o preenchimento e o relogio
+	var total: float = maxf(float(boss.get("tele_total", 0.95)), 0.01)
+	var prog: float = clampf(1.0 - float(boss["tele_t"]) / total, 0.0, 1.0)
 	var cor := Color(1, 0.3, 0.3, pisca)
 	match boss["ataque"]:
 		"salto":
 			var alvo := Vector2(boss["alvo_x"] - camera_x, GROUND_Y)
-			draw_circle(alvo, 95, Color(1, 0.25, 0.25, pisca * 0.4))
+			draw_circle(alvo, 95, Color(1, 0.25, 0.25, 0.16))
+			draw_circle(alvo, 95.0 * prog, Color(1, 0.25, 0.25, 0.42))
 			draw_arc(alvo, 95, 0, TAU, 40, cor, 4.0)
-			_text_at("!", alvo + Vector2(-6, -110), 52, Color(1, 0.4, 0.4))
+			if prog > 0.85:
+				draw_arc(alvo, 95, 0, TAU, 40, Color(1, 1, 1, 0.9), 2.5)
+			_texto("!", alvo + Vector2(-6, -110), 52, Color(1, 0.4, 0.4))
 		"investida":
 			var ini: Vector2 = boss["pos"] - Vector2(camera_x, 60)
 			var fim: Vector2 = ini + Vector2(boss["dir"] * 560.0, 0)
-			draw_line(ini, fim, cor, 26.0)
-			_text_at("!", ini + Vector2(-6, -150), 52, Color(1, 0.4, 0.4))
+			draw_line(ini, fim, Color(1, 0.25, 0.25, 0.18), 30.0)
+			draw_line(ini, ini.lerp(fim, prog), Color(1, 0.25, 0.25, 0.5), 30.0)
+			draw_line(ini, fim, cor, 3.0)
+			_texto("!", ini + Vector2(-6, -150), 52, Color(1, 0.4, 0.4))
 		"cuspe":
 			var boca: Vector2 = boss["pos"] - Vector2(camera_x - boss["dir"] * 70, 90)
-			draw_circle(boca, 26 + 8 * sin(time * 20.0), Color(0.55, 1, 0.45, pisca))
-			_text_at("!", boss["pos"] - Vector2(camera_x + 6, 250), 52, Color(1, 0.4, 0.4))
+			draw_circle(boca, 34, Color(1, 0.25, 0.25, 0.18))
+			draw_circle(boca, 10.0 + 24.0 * prog, Color(1, 0.3, 0.4, pisca))
+			draw_circle(boca, 6.0 + 8.0 * prog, Color.WHITE)
+			_texto("!", boss["pos"] - Vector2(camera_x + 6, 250), 52, Color(1, 0.4, 0.4))
 		"reforcos":
-			_text_at("!", boss["pos"] - Vector2(camera_x + 6, 250), 52, Color(1, 0.4, 0.4))
+			for k in 2:
+				var mx: float = boss["pos"].x - 180.0 - k * 90.0 - camera_x
+				draw_circle(Vector2(mx, GROUND_Y), 46, Color(1, 0.25, 0.25, 0.16))
+				draw_circle(Vector2(mx, GROUND_Y), 46.0 * prog, Color(1, 0.25, 0.25, 0.42))
+				draw_arc(Vector2(mx, GROUND_Y), 46, 0, TAU, 32, cor, 3.5)
+			_texto("!", boss["pos"] - Vector2(camera_x + 6, 250), 52, Color(1, 0.4, 0.4))
 
 func _fmt_time(seg: float) -> String:
 	var s := int(seg)
 	return str(s / 60) + ":" + ("%02d" % (s % 60))
 
+
+func _draw_power_icon(id: String, c: Vector2, tam: float, cor: Color) -> void:
+	# silhueta propria por poder: distinguivel mesmo sem cor (teste do cinza)
+	match id:
+		"varinha":
+			draw_line(c + Vector2(-tam * 0.5, tam * 0.55), c + Vector2(tam * 0.35, -tam * 0.3),
+				Color(0.75, 0.55, 0.35), 4.5)
+			_draw_star(c + Vector2(tam * 0.45, -tam * 0.45), tam * 0.42, true)
+		"fogo":
+			draw_colored_polygon(PackedVector2Array([c + Vector2(0, -tam * 0.75),
+				c + Vector2(tam * 0.55, tam * 0.25), c + Vector2(tam * 0.3, tam * 0.65),
+				c + Vector2(-tam * 0.3, tam * 0.65), c + Vector2(-tam * 0.55, tam * 0.25)]), cor)
+			draw_colored_polygon(PackedVector2Array([c + Vector2(0, -tam * 0.1),
+				c + Vector2(tam * 0.28, tam * 0.35), c + Vector2(0, tam * 0.62),
+				c + Vector2(-tam * 0.28, tam * 0.35)]), Color(1, 0.85, 0.4))
+		"luz":
+			draw_circle(c, tam * 0.34, Color(1, 0.96, 0.75))
+			for k in 8:
+				var a := k * TAU / 8.0
+				draw_line(c + Vector2(cos(a), sin(a)) * tam * 0.45,
+					c + Vector2(cos(a), sin(a)) * tam * 0.78, cor, 3.5)
+		"raio":
+			draw_colored_polygon(PackedVector2Array([c + Vector2(tam * 0.25, -tam * 0.8),
+				c + Vector2(-tam * 0.45, tam * 0.15), c + Vector2(-tam * 0.02, tam * 0.15),
+				c + Vector2(-tam * 0.25, tam * 0.8), c + Vector2(tam * 0.48, -tam * 0.18),
+				c + Vector2(tam * 0.05, -tam * 0.18)]), cor)
+		"gelo":
+			for k in 6:
+				var a := k * TAU / 6.0
+				var ponta: Vector2 = c + Vector2(cos(a), sin(a)) * tam * 0.75
+				draw_line(c, ponta, cor, 3.5)
+				draw_line(ponta, ponta + Vector2(cos(a + 2.5), sin(a + 2.5)) * tam * 0.3, cor, 2.5)
+				draw_line(ponta, ponta + Vector2(cos(a - 2.5), sin(a - 2.5)) * tam * 0.3, cor, 2.5)
+			draw_circle(c, tam * 0.16, Color.WHITE)
+		"explosao":
+			var pts := PackedVector2Array()
+			for k in 16:
+				var a := k * TAU / 16.0
+				var r: float = tam * (0.8 if k % 2 == 0 else 0.42)
+				pts.append(c + Vector2(cos(a), sin(a)) * r)
+			draw_colored_polygon(pts, cor)
+			draw_circle(c, tam * 0.3, Color(1, 0.9, 0.55))
+		"granada":
+			draw_circle(c + Vector2(0, tam * 0.18), tam * 0.55, Color(0.25, 0.5, 0.3))
+			draw_arc(c + Vector2(0, tam * 0.18), tam * 0.55, 0, TAU, 28, Color(0.12, 0.3, 0.16), 3.0)
+			draw_line(c + Vector2(-tam * 0.5, tam * 0.18), c + Vector2(tam * 0.5, tam * 0.18),
+				Color(0.12, 0.3, 0.16), 3.0)
+			draw_rect(Rect2(c + Vector2(-tam * 0.16, -tam * 0.62), Vector2(tam * 0.32, tam * 0.3)),
+				Color(0.7, 0.72, 0.8))
+			draw_arc(c + Vector2(tam * 0.3, -tam * 0.55), tam * 0.22, -1.2, 1.6, 14, COR_OURO, 3.0)
+		"nova":
+			draw_arc(c, tam * 0.72, 0, TAU, 36, cor, 5.0)
+			draw_arc(c, tam * 0.45, 0, TAU, 32, Color(1, 0.95, 0.7), 3.5)
+			_draw_star(c, tam * 0.34, true)
+
 func _draw_hud() -> void:
-	draw_rect(Rect2(18, 16, 264, 30), Color(0, 0, 0, 0.62))
-	draw_rect(Rect2(18, 16, 264, 30), Color(0.95, 0.78, 0.35), false, 2.5)
-	draw_rect(Rect2(22, 20, 256 * clamp(p_hp / p_hp_max, 0, 1), 22), Color(0.92, 0.3, 0.38))
-	draw_string(font, Vector2(28, 38), "VIDA " + str(int(p_hp)) + "/" + str(int(p_hp_max)),
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color.WHITE)
-	draw_string(font, Vector2(18, 74),
-		"Vidas: " + str(max(lives, 0)) + "   Pontos: " + str(score) + "   " + _fmt_time(mission_time),
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color.WHITE)
-	draw_string(font, Vector2(18, 102), Levels.MISSIONS[mission_idx]["nome"],
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.85, 0.9, 1))
-	# cristais da missao
-	var cpos := Vector2(34, 128)
-	var pts := PackedVector2Array([cpos + Vector2(0, -13), cpos + Vector2(8, 0),
-		cpos + Vector2(0, 13), cpos + Vector2(-8, 0)])
-	draw_colored_polygon(pts, Color(0.55, 0.92, 1))
-	draw_string(font, Vector2(50, 136),
-		str(crystals_got) + "/" + str(crystals_total) + ("  SEGREDO!" if secret_got else ""),
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.75, 0.95, 1))
+	# hierarquia: vida e a barra maior; NOVA subordinada; centro livre
+	_draw_panel(Rect2(14, 12, 318 if touch_mode else 336, 96))
+	var frac: float = clampf(p_hp / p_hp_max, 0.0, 1.0)
+	var ghost_frac: float = clampf(hp_ghost / p_hp_max, 0.0, 1.0)
+	var bar := Rect2(26, 24, 228 if touch_mode else 252, 26)
+	draw_rect(bar, Color(0.05, 0.05, 0.1, 0.9))
+	if ghost_frac > frac:
+		draw_rect(Rect2(bar.position, Vector2(bar.size.x * ghost_frac, bar.size.y)),
+			Color(1, 0.92, 0.62, 0.85))
+	var vida_cor := Color(0.92, 0.3, 0.38)
+	if frac < 0.28:
+		vida_cor = Color(1, 0.2, 0.25, 0.75 + 0.25 * sin(time * 6.0))
+	draw_rect(Rect2(bar.position, Vector2(bar.size.x * frac, bar.size.y)), vida_cor)
+	for k in range(1, 10): # ticks a cada 10%: barra vira regua
+		var tx: float = bar.position.x + bar.size.x * k / 10.0
+		draw_line(Vector2(tx, bar.position.y + 3), Vector2(tx, bar.position.y + bar.size.y - 3),
+			Color(0, 0, 0, 0.45), 2.0)
+	draw_rect(bar, COR_OURO, false, 2.0)
+	_texto(str(int(ceil(p_hp))) + "/" + str(int(p_hp_max)),
+		Vector2(262 if touch_mode else 286, 44), 19, COR_TEXTO)
+	if frac < 0.28 and state == "play":
+		_texto("!", Vector2(26, 44), 24, COR_PERIGO)
+	# vidas como icones + medidor NOVA (menor, subordinado)
+	for k in 3:
+		_draw_heart(Vector2(40 + k * 34, 72), 13.0, k < lives)
+	var nova_bar := Rect2(150, 62, 128, 15)
+	draw_rect(nova_bar, Color(0.05, 0.05, 0.1, 0.9))
+	var nova_cor := COR_OURO
+	if special_meter >= 100.0:
+		nova_cor = Color(1, 0.84, 0.25) if int(time * 6.0) % 2 == 0 else Color(1, 0.95, 0.6)
+	draw_rect(Rect2(nova_bar.position, Vector2(nova_bar.size.x * special_meter / 100.0, 15)), nova_cor)
+	draw_rect(nova_bar, Color(0.72, 0.62, 0.35), false, 1.5)
+	_texto("NOVA " + str(int(special_meter)) + "%", Vector2(150, 94), 16,
+		COR_OURO if special_meter >= 100.0 else COR_TEXTO_FRACO)
+	_texto(Levels.MISSIONS[mission_idx]["nome"], Vector2(16, 132), 17,
+		Color(0.85, 0.9, 1, 0.8))
 	if flying > 0.0:
-		draw_string(font, Vector2(18, 162), "Vassoura: " + str(int(ceil(flying))) + "s",
-			HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(1, 0.88, 0.4))
-	# medidor do golpe especial
-	draw_rect(Rect2(VIEW_W - 282, 16, 264, 24), Color(0, 0, 0, 0.62))
-	draw_rect(Rect2(VIEW_W - 282, 16, 264, 24), Color(0.95, 0.78, 0.35), false, 2.5)
-	draw_rect(Rect2(VIEW_W - 278, 20, 256 * special_meter / 100.0, 16), Color(1, 0.82, 0.25))
-	draw_string(font, Vector2(VIEW_W - 274, 36), "NOVA " + str(int(special_meter)) + "%",
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.15, 0.1, 0.05))
+		_texto("Vassoura: " + str(int(ceil(flying))) + "s", Vector2(16, 158), 18,
+			Color(1, 0.88, 0.4))
+	# canto oposto: pontos/tempo/cristais compactos, pulsam ao coletar
+	var placa := Rect2(VIEW_W - 274, 12, 196, 64)
+	_draw_panel(placa)
+	var cpos := Vector2(placa.position.x + 24, placa.position.y + 24)
+	var cs: float = 12.0 + crystal_pulse * 6.0
+	draw_colored_polygon(PackedVector2Array([cpos + Vector2(0, -cs), cpos + Vector2(cs * 0.62, 0),
+		cpos + Vector2(0, cs), cpos + Vector2(-cs * 0.62, 0)]), Color(0.55, 0.92, 1))
+	_texto(str(crystals_got) + "/" + str(crystals_total) + (" SEGREDO!" if secret_got else ""),
+		placa.position + Vector2(44, 32), 20, Color(0.75, 0.95, 1))
+	var pts_size: int = 19 + int(score_pulse * 4.0)
+	_texto(str(score) + " pts  " + _fmt_time(mission_time), placa.position + Vector2(16, 58),
+		pts_size, Color(1, 0.92, 0.6))
 	_draw_mute_btn()
-	# botao de pausa (toque e clique)
 	var pr := _pause_rect()
-	draw_rect(pr, Color(0.09, 0.08, 0.22, 0.9))
-	draw_rect(pr, Color(0.95, 0.78, 0.35), false, 2.0)
-	draw_rect(Rect2(pr.position + Vector2(15, 9), Vector2(7, 22)), Color.WHITE)
-	draw_rect(Rect2(pr.position + Vector2(29, 9), Vector2(7, 22)), Color.WHITE)
-	# combo
+	_draw_panel(pr, Color(0.09, 0.08, 0.22, 0.9))
+	draw_rect(Rect2(pr.position + Vector2(15, 9), Vector2(7, 22)), COR_TEXTO)
+	draw_rect(Rect2(pr.position + Vector2(29, 9), Vector2(7, 22)), COR_TEXTO)
+	# combo contextual: so enquanto vivo, escala ao subir, barra de decaimento
 	if combo >= 3 and state == "play":
+		var tamanho: int = int(34.0 * (1.0 + combo_pop * 0.28))
 		var ct := "COMBO x" + str(combo)
-		var cw: float = font.get_string_size(ct, HORIZONTAL_ALIGNMENT_LEFT, -1, 34).x
-		var cx := VIEW_W - cw - 24
-		_text_at(ct, Vector2(cx, 176), 34, Color(1, 0.78, 0.3))
-		draw_rect(Rect2(cx, 186, cw, 7), Color(0, 0, 0, 0.6))
-		draw_rect(Rect2(cx, 186, cw * clampf(combo_t / 3.0, 0, 1), 7), Color(1, 0.78, 0.3))
+		var cw: float = _largura(ct, tamanho)
+		var cx: float = VIEW_W - cw - 24
+		var ccor := Color(1, 0.95, 0.85)
+		if combo >= 20:
+			ccor = COR_OURO
+		elif combo >= 10:
+			ccor = Color(1, 0.82, 0.4)
+		_texto(ct, Vector2(cx, 186), tamanho, ccor)
+		draw_rect(Rect2(cx, 196, cw, 7), Color(0, 0, 0, 0.6))
+		var rest: float = clampf(combo_t / 3.0, 0.0, 1.0)
+		draw_rect(Rect2(cx, 196, cw * rest, 7),
+			COR_PERIGO if rest < 0.3 else Color(1, 0.78, 0.3))
 		var mt := "pontos x" + ("%.1f" % _combo_mult())
-		var mw: float = font.get_string_size(mt, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x
-		_text_at(mt, Vector2(VIEW_W - mw - 24, 216), 19, Color(1, 0.92, 0.65))
-	# barra do chefao
+		_texto(mt, Vector2(VIEW_W - _largura(mt, 19) - 24, 226), 19, Color(1, 0.92, 0.65))
+	# barra do chefao: placa com nome, ghost, marcador de furia (50%)
 	if boss_active:
 		var bw := 620.0
-		var bp := Vector2((VIEW_W - bw) / 2.0, 52)
-		_center_text(Levels.MISSIONS[mission_idx]["boss"].to_upper(), 26, Color(1, 0.6, 0.6), -282)
-		draw_rect(Rect2(bp, Vector2(bw, 20)), Color(0, 0, 0, 0.7))
-		draw_rect(Rect2(bp, Vector2(bw, 20)), Color(0.95, 0.78, 0.35), false, 2.5)
-		draw_rect(Rect2(bp + Vector2(3, 3), Vector2((bw - 6) * clamp(boss["hp"] / boss["hp_max"], 0, 1), 14)),
-			Color(0.85, 0.25, 0.35))
-	# barrinha de poderes (bloqueados com cadeado)
+		var placa_y: float = VIEW_H - 150.0 if touch_mode else VIEW_H - 178.0
+		var bp := Vector2((VIEW_W - bw) / 2.0, placa_y + 40)
+		_draw_panel(Rect2(bp - Vector2(14, 40), Vector2(bw + 28, 72)))
+		var nome_b: String = Levels.MISSIONS[mission_idx]["boss"].to_upper()
+		_texto(nome_b, Vector2((VIEW_W - _largura(nome_b, 25)) / 2.0, placa_y + 28), 25,
+			Color(1, 0.62, 0.62))
+		if boss["enfureceu"]:
+			var ft := "⚠ FÚRIA"
+			_texto(ft, Vector2(bp.x + bw - _largura(ft, 19), placa_y + 28), 19, COR_PERIGO)
+		draw_rect(Rect2(bp, Vector2(bw, 18)), Color(0.05, 0.05, 0.1, 0.92))
+		var bfrac: float = clampf(float(boss["hp"]) / float(boss["hp_max"]), 0.0, 1.0) * boss_bar_t
+		var bghost: float = clampf(boss_ghost / float(boss["hp_max"]), 0.0, 1.0) * boss_bar_t
+		if bghost > bfrac:
+			draw_rect(Rect2(bp, Vector2(bw * bghost, 18)), Color(1, 1, 1, 0.8))
+		draw_rect(Rect2(bp, Vector2(bw * bfrac, 18)),
+			Color(1, 0.2, 0.3) if boss["enfureceu"] else Color(0.85, 0.25, 0.35))
+		for k in [1, 2, 3]:
+			var tx2: float = bp.x + bw * k / 4.0
+			draw_line(Vector2(tx2, bp.y + 2), Vector2(tx2, bp.y + 16),
+				Color(0, 0, 0, 0.55), 2.5 if k == 2 else 1.5)
+		_texto("50%", Vector2(bp.x + bw / 2.0 + 8, bp.y + 14), 14, Color.WHITE)
+		draw_rect(Rect2(bp, Vector2(bw, 18)), COR_OURO, false, 2.0)
+	# barrinha de poderes com icone desenhado por poder
 	for i in Powers.LIST.size():
 		var pw: Dictionary = Powers.LIST[i]
 		var r := _hotbar_rect(i)
 		var sel := i == power_idx
 		var locked := not _power_unlocked(i)
-		draw_rect(r, Color(0.08, 0.07, 0.18, 0.88))
-		draw_rect(r, Color(1, 0.85, 0.3) if sel else Color(0.55, 0.5, 0.75), false, 3.5 if sel else 2.0)
+		if sel:
+			r.position.y -= 7.0 # selecionado elevado
+			r = r.grow(3.0)
+		_draw_panel(r, Color(0.14, 0.11, 0.30, 0.95) if sel else Color(0.08, 0.07, 0.18, 0.88),
+			COR_OURO if sel else Color(0.55, 0.5, 0.75))
+		var centro := r.get_center() + Vector2(0, -10 if not touch_mode else -8)
 		if locked:
-			_draw_lock(r.get_center() + Vector2(0, -12), 17.0)
+			_draw_lock(centro, 15.0)
+			var lt := "Missão " + str(int(pw["desbloqueio"]) + 1)
+			_texto(lt, Vector2(r.get_center().x - _largura(lt, 13) / 2.0,
+				r.position.y + r.size.y - 6), 13, COR_TEXTO_FRACO)
 		else:
-			draw_circle(r.get_center() + Vector2(0, -8), 13, pw["cor"])
-			draw_circle(r.get_center() + Vector2(0, -8), 5, Color.WHITE)
-		var nome: String = pw["nome"]
-		var nw: float = font.get_string_size(nome, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
-		draw_string(font, Vector2(r.get_center().x - nw / 2.0, r.position.y + 46), nome,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, 15,
-			Color(0.55, 0.57, 0.7) if locked else (Color.WHITE if sel else Color(0.8, 0.82, 0.95)))
-		var ammo_text: String = "inf" if ammo[i] < 0 else str(ammo[i])
-		if pw["id"] == "nova":
-			ammo_text = str(int(special_meter)) + "%"
-		if locked:
-			ammo_text = "M" + str(int(pw["desbloqueio"]) + 1)
-		var aw: float = font.get_string_size(ammo_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-		draw_string(font, Vector2(r.get_center().x - aw / 2.0, r.position.y + 60), ammo_text,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 0.9, 0.5))
-		draw_string(font, r.position + Vector2(5, 16), pw["tecla"],
-			HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.75, 0.8, 1))
+			_draw_power_icon(pw["id"], centro, 17.0 if touch_mode else 19.0, pw["cor"])
+			var ammo_text: String = "∞" if ammo[i] < 0 else str(ammo[i])
+			if pw["id"] == "nova":
+				ammo_text = str(int(special_meter)) + "%"
+			var acor := Color(1, 0.9, 0.5)
+			if ammo[i] == 0:
+				acor = COR_PERIGO
+			_texto(ammo_text, Vector2(r.get_center().x - _largura(ammo_text, 15) / 2.0,
+				r.position.y + r.size.y - 6), 15, acor)
+		if not touch_mode:
+			_texto(pw["tecla"], r.position + Vector2(5, 16), 14, Color(0.75, 0.8, 1))
+	# toast ao trocar de poder
+	if toast_t > 0.0 and toast_idx >= 0 and state == "play":
+		var pw2: Dictionary = Powers.LIST[toast_idx]
+		var tt: String = pw2["nome"]
+		var tw2: float = _largura(tt, 24) + 76.0
+		var ty: float = 74.0 if touch_mode else VIEW_H - 172.0
+		var tr := Rect2((VIEW_W - tw2) / 2.0, ty, tw2, 44)
+		_draw_panel(tr)
+		_draw_power_icon(pw2["id"], tr.position + Vector2(30, 22), 16.0, pw2["cor"])
+		_texto(tt, tr.position + Vector2(56, 32), 24, COR_TEXTO)
 	# dicas do tutorial na Missao 1
 	if mission_idx == 0 and state == "play" and stars[0] == 0:
 		var dica := ""
 		if p_pos.x < 620.0:
-			dica = "Joystick esquerdo anda - botao PULO pula" if touch_mode \
-				else "A/D anda - Espaco pula"
+			dica = "Joystick esquerdo anda - botão PULO pula" if touch_mode \
+				else "A/D anda - Espaço pula"
 		elif p_pos.x < 1150.0:
 			dica = "Joystick direito: arraste para mirar e atirar" if touch_mode \
-				else "Mouse mira - segure o botao esquerdo para atirar"
+				else "Mouse mira - segure o botão esquerdo para atirar"
 		elif p_pos.x < 1750.0:
-			dica = "Toque na barrinha para trocar de poder" if touch_mode \
+			dica = "Toque na barrinha (topo) para trocar de poder" if touch_mode \
 				else "Teclas 1 a 8 (ou roda do mouse) trocam de poder"
 		elif p_pos.x < 2400.0:
 			dica = "Magia de LUZ espanta aranhas e fantasmas!"
 		elif p_pos.x < 3100.0:
 			dica = "Pegue cristais e explore as plataformas: tem segredo escondido..."
 		if dica != "":
-			var dw: float = font.get_string_size(dica, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x
-			draw_rect(Rect2((VIEW_W - dw) / 2.0 - 16, VIEW_H - 152, dw + 32, 40), Color(0.04, 0.03, 0.12, 0.78))
-			draw_rect(Rect2((VIEW_W - dw) / 2.0 - 16, VIEW_H - 152, dw + 32, 40), Color(0.95, 0.78, 0.35), false, 2.0)
-			draw_string(font, Vector2((VIEW_W - dw) / 2.0, VIEW_H - 124), dica,
-				HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(1, 0.95, 0.8))
+			var dw: float = _largura(dica, 24)
+			_draw_panel(Rect2((VIEW_W - dw) / 2.0 - 16, VIEW_H - 152, dw + 32, 40))
+			_texto(dica, Vector2((VIEW_W - dw) / 2.0, VIEW_H - 124), 24, Color(1, 0.95, 0.8))
+
 
 func _draw_touch_controls() -> void:
-	# joystick esquerdo (andar)
-	draw_circle(joy_center, 72, Color(0.08, 0.08, 0.2, 0.42))
-	draw_arc(joy_center, 72, 0, TAU, 40, Color(1, 1, 1, 0.5), 3.0)
-	draw_circle(joy_center + joy_knob, 34, Color(0.92, 0.94, 1, 0.55))
-	_text_at("ANDAR", joy_center + Vector2(-30, 96), 17, Color(1, 1, 1, 0.85))
-	# joystick direito (mirar e atirar)
-	draw_circle(aim_center, 72, Color(0.2, 0.08, 0.08, 0.42))
-	draw_arc(aim_center, 72, 0, TAU, 40, Color(1, 0.75, 0.45, 0.65), 3.0)
-	draw_circle(aim_center + aim_knob, 34,
-		Color(1, 0.55, 0.35, 0.75) if touch_firing else Color(1, 0.8, 0.6, 0.55))
-	_text_at("MIRAR E ATIRAR", aim_center + Vector2(-62, 96), 17, Color(1, 0.9, 0.8, 0.9))
-	# botao de pulo rotulado
-	draw_circle(jump_btn, 52, Color(0.1, 0.2, 0.12, 0.5))
-	draw_arc(jump_btn, 52, 0, TAU, 40, Color(0.6, 1, 0.7, 0.7), 3.0)
-	var pw: float = font.get_string_size("PULO", HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x
-	draw_string(font, jump_btn + Vector2(-pw / 2.0, 8), "PULO",
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color.WHITE)
+	# opacidade menor quando parado; centro livre; PULO grande
+	var a_esq: float = 0.85 if joy_id != -1 else 0.45
+	var a_dir: float = 0.85 if aim_id != -1 else 0.45
+	draw_circle(joy_center, 74, Color(0.08, 0.08, 0.2, 0.42 * a_esq + 0.12))
+	draw_arc(joy_center, 74, 0, TAU, 40, Color(1, 1, 1, 0.55 * a_esq + 0.1), 3.0)
+	draw_circle(joy_center + joy_knob, 35, Color(0.92, 0.94, 1, 0.6 * a_esq + 0.12))
+	_texto("ANDAR", joy_center + Vector2(-30, 98), 17, Color(1, 1, 1, 0.85 * a_esq + 0.15))
+	draw_circle(aim_center, 74, Color(0.2, 0.08, 0.08, 0.42 * a_dir + 0.12))
+	draw_arc(aim_center, 74, 0, TAU, 40, Color(1, 0.75, 0.45, 0.7 * a_dir + 0.1), 3.0)
+	draw_circle(aim_center + aim_knob, 35,
+		Color(1, 0.55, 0.35, 0.85) if touch_firing else Color(1, 0.8, 0.6, 0.6 * a_dir + 0.12))
+	_texto("MIRAR E ATIRAR", aim_center + Vector2(-62, 98), 17, Color(1, 0.9, 0.8, 0.9 * a_dir + 0.1))
+	var a_pulo: float = 0.9 if touch_jump_held else 0.55
+	draw_circle(jump_btn, 60, Color(0.1, 0.2, 0.12, 0.55 * a_pulo + 0.1))
+	draw_arc(jump_btn, 60, 0, TAU, 40, Color(0.6, 1, 0.7, 0.8 * a_pulo), 3.5)
+	_texto("PULO", jump_btn + Vector2(-_largura("PULO", 26) / 2.0, 9), 26, COR_TEXTO)
+
 
 func _panel() -> void:
 	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.03, 0.02, 0.1, 0.62))
 
+
 func _draw_pause() -> void:
 	_panel()
-	_center_text("PAUSA", 64, Color.WHITE, -150)
+	_draw_panel(Rect2(276, 96, 600, 470))
+	_center_text("PAUSA", 56, COR_OURO, -178)
+	_center_text(Levels.MISSIONS[mission_idx]["nome"] + "  ·  " + str(score) + " pts  ·  "
+		+ str(crystals_got) + "/" + str(crystals_total) + " cristais", 21, COR_TEXTO_FRACO, -138)
 	_button(Rect2(426, 300, 300, 54), "CONTINUAR")
-	_button(Rect2(426, 366, 300, 54), "MISSOES")
+	_button(Rect2(426, 366, 300, 54), "MISSÕES")
 	var linhas := [
-		"PC: A/D anda - Espaco pula - Mouse mira - Botao esquerdo atira",
+		"PC: A/D anda - Espaço pula - Mouse mira - Botão esquerdo atira",
 		"1 a 8 / Q / E / roda do mouse: troca de poder - M: som - Esc/P: pausa",
 		"Celular: joystick esquerdo anda - direito mira e atira - PULO pula",
-		"Toque na barrinha para trocar de poder. Luz espanta aranha e fantasma!",
+		"Luz espanta aranha e fantasma! Chefão ABERTO = dano aumentado.",
 	]
 	for i in linhas.size():
-		_center_text(linhas[i], 22, Color(0.88, 0.9, 1), 130 + i * 32)
+		_center_text(linhas[i], 19, COR_TEXTO_FRACO, 128 + i * 30)
+
 
 func _draw_win() -> void:
 	_panel()
-	_center_text("MISSAO COMPLETA!", 62, Color(1, 0.88, 0.35), -190)
-	for s in 3:
-		_draw_star(Vector2(VIEW_W / 2.0 - 70 + s * 70, 205), 30.0, s < win_stars)
-	_center_text("Pontos: " + str(score) + "   Tempo: " + _fmt_time(mission_time)
-		+ "   Cristais: " + str(crystals_got) + "/" + str(crystals_total)
-		+ ("   Segredo achado!" if secret_got else ""), 27, Color.WHITE, -52)
-	_center_text("Combo maximo: x" + str(combo_best) + "   Mortes: " + str(deaths),
-		24, Color(0.88, 0.9, 1), -12)
+	_draw_panel(Rect2(226, 66, 700, 516))
+	_center_text("MISSÃO COMPLETA!", 54, COR_OURO, -202)
+	for st in 3:
+		_draw_star(Vector2(VIEW_W / 2.0 - 70 + st * 70, 192), 30.0, st < win_stars)
+	# checklist das estrelas: o que conseguiu e o que faltou (o "quase" visivel)
+	var par: float = Levels.MISSIONS[mission_idx]["tempo_par"]
+	var faltam_cristais: int = maxi(0, int(ceil(crystals_total * 0.7)) - crystals_got)
+	var linhas := [
+		["★ Vencer o chefão", true],
+		["★ Rápido e firme: " + _fmt_time(mission_time) + " (meta " + _fmt_time(par)
+			+ "), mortes " + str(deaths) + " (máx. 1)", win_rapido],
+		["★ Coletar 70% dos cristais: " + str(crystals_got) + "/" + str(crystals_total)
+			+ ("" if win_coleta else " (faltaram " + str(faltam_cristais) + ")"), win_coleta],
+	]
+	for i in linhas.size():
+		var ok: bool = linhas[i][1]
+		_texto(("✓ " if ok else "✗ ") + linhas[i][0],
+			Vector2(VIEW_W / 2.0 - 300, 258 + i * 34), 23,
+			COR_CURA if ok else Color(0.85, 0.75, 0.75))
+	_center_text("Pontos: " + str(score) + "   Combo máximo: x" + str(combo_best)
+		+ ("   Segredo achado!" if secret_got else "   Segredo: não achado"),
+		24, COR_TEXTO, 62)
 	if unlocked_now != "":
-		var linhas := unlocked_now.split("\n")
-		for i in linhas.size():
-			_center_text(linhas[i], 28, Color(0.6, 1, 0.7), 34 + i * 36)
-	if first_clear:
-		_center_text("Voce ganhou uma melhoria!", 26, Color(1, 0.92, 0.6), 116)
-	_button(Rect2(426, 470, 300, 56), "CONTINUAR")
-	_center_text("Enter continua", 20, Color(0.8, 0.84, 1), 222)
+		var ul := unlocked_now.split("
+")
+		for i in ul.size():
+			_center_text(ul[i], 27, COR_CURA, 100 + i * 34)
+	_button(Rect2(426, 470, 300, 56),
+		"ESCOLHER MELHORIA" if first_clear else "CONTINUAR", 26 if first_clear else 30)
+	_center_text("Enter continua", 19, COR_TEXTO_FRACO, 222)
+
 
 func _draw_over() -> void:
 	_panel()
-	_center_text("GAME OVER", 68, Color(1, 0.45, 0.45), -130)
+	_draw_panel(Rect2(276, 100, 600, 462))
+	_center_text("O MAGO CAIU...", 58, Color(1, 0.5, 0.5), -168)
 	_center_text("Pontos: " + str(score) + "   Cristais: " + str(crystals_got)
-		+ "/" + str(crystals_total), 27, Color.WHITE, -60)
+		+ "/" + str(crystals_total) + "   Combo máximo: x" + str(combo_best),
+		25, COR_TEXTO, -96)
+	_center_text("Progresso, estrelas e melhorias continuam salvos.",
+		21, COR_TEXTO_FRACO, -58)
 	_button(Rect2(426, 400, 300, 56), "TENTAR DE NOVO")
-	_button(Rect2(426, 468, 300, 50), "MISSOES", 26)
-	_center_text("R tenta de novo na hora", 20, Color(0.8, 0.84, 1), 222)
+	_button(Rect2(426, 468, 300, 50), "MISSÕES", 26)
+	_center_text("R tenta de novo na hora", 19, COR_TEXTO_FRACO, 214)
+
 
 func _draw_upgrade() -> void:
 	_panel()
-	_center_text("ESCOLHA UMA MELHORIA", 50, Color(1, 0.88, 0.35), -215)
-	_center_text("Ela fica salva e vale para todas as missoes", 24, Color(0.88, 0.9, 1), -172)
+	_center_text("ESCOLHA UMA MELHORIA", 50, COR_OURO, -196)
+	_center_text("Ela fica salva e vale para todas as missões", 24, COR_TEXTO_FRACO, -158)
+	var cat_nome := {"ofensiva":"OFENSIVA", "mobilidade":"MOBILIDADE", "defesa":"DEFESA"}
+	var cat_cor := {"ofensiva":Color(1, 0.55, 0.35), "mobilidade":COR_CIANO, "defesa":COR_CURA}
 	for i in upgrade_choices.size():
 		var u: Dictionary = upgrade_choices[i]
 		var r := _upgrade_card_rect(i)
 		var hover := r.has_point(get_global_mouse_position()) and not touch_mode
-		draw_rect(r, Color(0.15, 0.12, 0.34, 0.97) if hover else Color(0.09, 0.08, 0.22, 0.97))
-		draw_rect(r, Color(1, 0.84, 0.32), false, 3.5 if hover else 2.5)
-		_draw_star(r.get_center() + Vector2(0, -58), 26.0, true)
+		if hover:
+			r.position.y -= 10.0
+		_draw_panel(r, Color(0.16, 0.13, 0.36, 0.97) if hover else Color(0.09, 0.08, 0.22, 0.97),
+			COR_OURO if hover else Color(0.72, 0.62, 0.35))
+		_texto(str(i + 1), r.position + Vector2(14, 30), 22, COR_TEXTO_FRACO)
+		var cat: String = cat_nome[u["cat"]]
+		_texto(cat, Vector2(r.position.x + r.size.x - _largura(cat, 17) - 14,
+			r.position.y + 28), 17, cat_cor[u["cat"]])
+		_draw_upgrade_icon(u["id"], r.get_center() + Vector2(0, -52), 34.0)
 		var nome: String = u["nome"]
-		var nw: float = font.get_string_size(nome, HORIZONTAL_ALIGNMENT_LEFT, -1, 27).x
-		draw_string(font, Vector2(r.get_center().x - nw / 2.0, r.position.y + 128), nome,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, 27, Color(1, 0.92, 0.6))
+		_texto(nome, Vector2(r.get_center().x - _largura(nome, 27) / 2.0,
+			r.position.y + 132), 27, Color(1, 0.92, 0.6))
+		_texto(u["num"], Vector2(r.get_center().x - _largura(u["num"], 30) / 2.0,
+			r.position.y + 168), 30, COR_OURO)
 		var desc: String = u["desc"]
-		var dw: float = font.get_string_size(desc, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
-		if dw > r.size.x - 24:
-			desc = desc.replace(" ", "\n")
-			var linhas := desc.split("\n")
+		if _largura(desc, 19) > r.size.x - 24:
+			var palavras := desc.split(" ")
 			var metade := ""
 			var resto := ""
-			for li in linhas.size():
-				if li < linhas.size() / 2:
-					metade += linhas[li] + " "
+			for li in palavras.size():
+				if li < palavras.size() / 2:
+					metade += palavras[li] + " "
 				else:
-					resto += linhas[li] + " "
-			var mw: float = font.get_string_size(metade, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
-			var rw: float = font.get_string_size(resto, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
-			draw_string(font, Vector2(r.get_center().x - mw / 2.0, r.position.y + 160), metade,
-				HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color.WHITE)
-			draw_string(font, Vector2(r.get_center().x - rw / 2.0, r.position.y + 186), resto,
-				HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color.WHITE)
+					resto += palavras[li] + " "
+			_texto(metade.strip_edges(), Vector2(r.get_center().x - _largura(metade.strip_edges(), 19) / 2.0,
+				r.position.y + 192), 19, COR_TEXTO)
+			_texto(resto.strip_edges(), Vector2(r.get_center().x - _largura(resto.strip_edges(), 19) / 2.0,
+				r.position.y + 214), 19, COR_TEXTO)
 		else:
-			draw_string(font, Vector2(r.get_center().x - dw / 2.0, r.position.y + 164), desc,
-				HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color.WHITE)
+			_texto(desc, Vector2(r.get_center().x - _largura(desc, 19) / 2.0,
+				r.position.y + 200), 19, COR_TEXTO)
 		if _up(u["id"]) > 0:
-			_text_at("Voce ja tem x" + str(_up(u["id"])), r.position + Vector2(14, 28),
-				18, Color(0.75, 0.95, 1))
-	_center_text("Toque numa carta ou aperte 1, 2 ou 3", 22, Color(0.88, 0.9, 1), 252)
+			_texto("Você já tem x" + str(_up(u["id"])), r.position + Vector2(14, r.size.y - 12),
+				17, Color(0.75, 0.95, 1))
+	_center_text("Toque numa carta ou aperte 1, 2 ou 3", 22, COR_TEXTO_FRACO, 186)
+
+func _draw_upgrade_icon(id: String, c: Vector2, tam: float) -> void:
+	match id:
+		"vida":
+			_draw_heart(c, tam * 0.8, true)
+		"dano":
+			_draw_power_icon("varinha", c, tam, Color(0.5, 0.9, 1))
+		"pulo_duplo":
+			for k in 2:
+				var y: float = tam * 0.45 - k * tam * 0.75
+				draw_polyline(PackedVector2Array([c + Vector2(-tam * 0.7, y),
+					c + Vector2(0, y - tam * 0.5), c + Vector2(tam * 0.7, y)]),
+					COR_CIANO, 7.0)
+		"regen":
+			draw_colored_polygon(PackedVector2Array([c + Vector2(0, -tam * 0.85),
+				c + Vector2(tam * 0.55, tam * 0.3), c + Vector2(tam * 0.28, tam * 0.7),
+				c + Vector2(-tam * 0.28, tam * 0.7), c + Vector2(-tam * 0.55, tam * 0.3)]),
+				Color(1, 0.5, 0.25))
+			_texto("+", c + Vector2(-9, tam * 0.55), 34, Color.WHITE)
+		"nova":
+			_draw_power_icon("nova", c, tam, COR_OURO)
+		"velocidade":
+			for k in 3:
+				var y2: float = -tam * 0.45 + k * tam * 0.45
+				draw_line(c + Vector2(-tam * 0.8, y2), c + Vector2(tam * 0.35, y2), COR_CIANO, 6.0)
+			draw_colored_polygon(PackedVector2Array([c + Vector2(tam * 0.35, -tam * 0.55),
+				c + Vector2(tam * 0.9, 0), c + Vector2(tam * 0.35, tam * 0.55)]), COR_CIANO)
+		"critico":
+			draw_arc(c, tam * 0.7, 0, TAU, 36, COR_OURO, 5.0)
+			draw_arc(c, tam * 0.42, 0, TAU, 32, Color(1, 0.6, 0.35), 4.0)
+			draw_circle(c, tam * 0.16, Color(1, 0.35, 0.35))
+
 
 func _draw_title() -> void:
 	for k in 3:
@@ -1808,41 +2349,52 @@ func _draw_title() -> void:
 		var x := fmod(k * 173.0 + time * 24.0, VIEW_W)
 		var y := fmod(k * 97.0 - time * 17.0, VIEW_H)
 		draw_circle(Vector2(x, y), 2.2, Color(1, 0.88, 0.45, 0.75))
-	_center_text("ARCANE WAR", 96, Color(1, 0.84, 0.32), -128)
-	_center_text("- A GUERRA DOS MAGOS -", 34, Color(0.92, 0.9, 1), -72)
+	# titulo em camadas: sombra funda, dourado, brilho pulsante sutil
+	var titulo := "ARCANE WAR"
+	var tw: float = _largura(titulo, 98)
+	var tp := Vector2((VIEW_W - tw) / 2.0, VIEW_H / 2.0 - 128)
+	draw_string(font, tp + Vector2(5, 6), titulo, HORIZONTAL_ALIGNMENT_LEFT, -1, 98,
+		Color(0.25, 0.12, 0.02, 0.95))
+	draw_string(font, tp + Vector2(2, 3), titulo, HORIZONTAL_ALIGNMENT_LEFT, -1, 98,
+		Color(0.65, 0.42, 0.08))
+	draw_string(font, tp, titulo, HORIZONTAL_ALIGNMENT_LEFT, -1, 98,
+		Color(1, 0.86, 0.38, 0.92 + 0.08 * sin(time * 2.4)))
+	_center_text("- A GUERRA DOS MAGOS -", 34, Color(0.92, 0.9, 1), -70)
 	if unlocked > 0 or total_crystals > 0:
 		var total_stars := 0
-		for s in stars:
-			total_stars += int(s)
-		_center_text("Progresso: " + str(unlocked + 1) + "/6 missoes liberadas - "
-			+ str(total_stars) + "/18 estrelas - " + str(total_crystals) + " cristais",
-			23, Color(0.8, 0.95, 1), -28)
+		for st in stars:
+			total_stars += int(st)
+		var prog := "Progresso: " + str(unlocked + 1) + "/6 missões liberadas - " \
+			+ str(total_stars) + "/18 estrelas - " + str(total_crystals) + " cristais"
+		var pw2: float = _largura(prog, 22) + 48.0
+		_draw_panel(Rect2((VIEW_W - pw2) / 2.0, VIEW_H / 2.0 - 56, pw2, 40))
+		_texto(prog, Vector2((VIEW_W - _largura(prog, 22)) / 2.0, VIEW_H / 2.0 - 29),
+			22, Color(0.8, 0.95, 1))
 	_button(Rect2(426, 400, 300, 58), "JOGAR", 32)
 	_button(Rect2(426, 472, 300, 50), "COMO JOGAR", 28)
-	draw_string(font, Vector2(18, VIEW_H - 16), "v2.0.0 - Godot", HORIZONTAL_ALIGNMENT_LEFT, -1, 18,
-		Color(0.8, 0.84, 1))
+	_texto(VERSAO + " - Godot", Vector2(18, VIEW_H - 16), 18, COR_TEXTO_FRACO)
 	var frase := "A magia nunca se apaga..."
-	var fw: float = font.get_string_size(frase, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-	draw_string(font, Vector2(VIEW_W - fw - 18, VIEW_H - 16), frase,
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.8, 0.84, 1))
+	_texto(frase, Vector2(VIEW_W - _largura(frase, 18) - 18, VIEW_H - 16), 18, COR_TEXTO_FRACO)
 	if show_help:
 		_panel()
-		_center_text("COMO JOGAR", 48, Color(1, 0.84, 0.32), -215)
+		_draw_panel(Rect2(126, 66, 900, 516))
+		_center_text("COMO JOGAR", 48, COR_OURO, -218)
 		var linhas := [
-			"PC: A/D anda - Espaco pula - Mouse mira - Botao esquerdo atira",
+			"PC: A/D anda - Espaço pula - Mouse mira - Botão esquerdo atira",
 			"1 a 8 / Q / E / roda do mouse trocam de poder - Esc pausa - M som",
 			"",
 			"Celular: joystick esquerdo anda, direito mira e atira, PULO pula.",
-			"Toque na barrinha para trocar de poder.",
+			"Toque na barrinha (topo da tela) para trocar de poder.",
 			"",
-			"Venca a missao para liberar a proxima, um poder novo e uma melhoria.",
-			"Pegue cristais, faca combos e ache o segredo de cada missao!",
+			"Vença a missão para liberar a próxima, um poder novo e uma melhoria.",
+			"Pegue cristais, faça combos e ache o segredo de cada missão!",
 			"Magia de LUZ espanta aranhas e fantasmas. O escudo do cavaleiro",
-			"barra tiro de frente (BLOQUEIO): acerte por tras ou por cima!",
+			"barra tiro de frente (BLOQUEIO): acerte por trás ou por cima!",
+			"Chefão com aviso vermelho vai bater: desvie e aproveite o ABERTO!",
 			"",
 			"Toque ou clique para fechar",
 		]
 		for i in linhas.size():
-			_center_text(linhas[i], 24, Color.WHITE, -150 + i * 34)
+			_center_text(linhas[i], 23, COR_TEXTO, -156 + i * 33)
 	if msg_t > 0.0:
 		_center_text(msg, 24, Color(1, 0.92, 0.6), 196)

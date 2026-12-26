@@ -37,7 +37,59 @@ Missão 1). Na tela de seleção, missão com **cadeado** abre vencendo a
 anterior; as **estrelas** (1 a 3 por missão: vencer, vencer rápido e
 coletar bem) e o **recorde** de pontos ficam salvos — motivo pra rejogar.
 
-## O que tem de novo (v2.0.0)
+## O que tem de novo (v3.0.0) — interface primeiro
+
+Você testou a v2 e disse que *"o jogo agora é mais questão de interface"*.
+A gente estudou jogos famosos de pixel art (interface/HUD, legibilidade,
+animação, game feel, fases, chefões e touch) e aplicou o estudo — o resumo
+completo, com fontes e o que entrou de cada princípio, está em
+[docs/ESTUDO-PIXEL-ART.md](docs/ESTUDO-PIXEL-ART.md).
+
+- **Kit visual único**: todas as telas (HUD, título, seleção, pausa, vitória,
+  game over, cartas, ajuda) usam a mesma placa escura com borda dourada e
+  losangos nos cantos. Cor com significado fixo: vermelho = perigo, dourado =
+  recompensa/seleção, ciano = cristal/interativo, verde = cura.
+- **HUD com hierarquia**: vida é a barra maior, com marcas a cada 10% e
+  *ghost damage* (o pedaço pálido mostra o tamanho do golpe antes de drenar);
+  vidas como corações; NOVA menor e subordinada, pulsando dourada quando
+  pronta; pontos/tempo/cristais compactos num canto, pulsando ao coletar;
+  combo contextual com escala ao subir e barra de decaimento; centro livre.
+- **Barrinha com ícone por poder**: varinha/estrela, chama, sol (Luz), raio,
+  floco de gelo, explosão, granada e anel da NOVA — distinguíveis até sem
+  cor. Selecionado elevado e brilhando, bloqueado com cadeado + "Missão N",
+  toast com o nome ao trocar. No celular a barrinha foi para o **topo-centro**,
+  fora dos polegares.
+- **Chefão mais justo**: barra em placa com nome, ghost damage, marcador de
+  50% e "⚠ FÚRIA" com ícone e texto; telegrafo com a zona **enchendo**
+  conforme o golpe aproxima; depois do ataque ele fica **ABERTO!** por ~0,9 s
+  com dano aumentado (x1,5) — desviar bem tem prêmio.
+- **Seleção como mapa**: trilha ligando as 6 missões, vencida com estrelas e
+  recorde, atual pulsando com selo, bloqueada com cadeado + "Vença a
+  Missão N" e rodapé dizendo chefão e poder que a missão libera.
+- **Vitória com checklist das estrelas**: o que conseguiu e o que faltou, com
+  número ("faltaram 4 cristais"). **Cartas** com ícone, categoria e número em
+  destaque, sempre 1 ofensiva + 1 mobilidade/defesa + 1 livre, sem carta
+  morta (nada de melhoria de NOVA antes de desbloquear).
+- **Leitura do jogo**: sombra blob sob jogador/inimigos/chefão, contorno
+  escuro atrás dos sprites, gema da varinha com a cor do poder (cinza em
+  recarga, dourada pulsante com NOVA cheia), projétil inimigo grande
+  vermelho/magenta com núcleo branco e pulso, seu tiro alongado na direção,
+  vinheta sutil e vinheta vermelha pulsante com vida baixa.
+- **Animação e feel**: squash/stretch no pulo/pouso/dano, inclinação ao
+  correr, respiração no idle, rastro da capa, afterimage no pulo duplo e na
+  vassoura, shake por trauma (tiro é só kick de câmera; shake grande em dano,
+  granada e chefão), transições curtas e banners de missão/chefão.
+- **Celular**: PULO maior com área de toque generosa, controles mais
+  transparentes quando parados, joysticks flutuantes mantidos e mira
+  assistida suave (magnetismo leve para inimigo próximo no cone da mira).
+
+Save antigo continua carregando. Limitações honestas da v3: toque real em
+celular físico e som audível no navegador ainda precisam do seu teste; o
+redesenho de fase por missão (salas-aula, respiro pré-chefão, segredos
+visíveis desde o início) ficou registrado no estudo como próximo passo,
+porque exige arte/fase nova.
+
+## O que tinha na v2.0.0
 
 - **Progressão com bloqueios**: missões, poderes e melhorias destravam
   vencendo; save automático no navegador.
@@ -93,7 +145,7 @@ fantasmas**; gelo só deixa lento (não congela fantasma).
 | Andar | Joystick esquerdo (arrastar) |
 | Mirar e atirar | Joystick direito (arrastar na direção; atira sozinho) |
 | Pular | Botão **PULO** |
-| Trocar de poder | Toque na barrinha de poderes |
+| Trocar de poder | Toque na barrinha de poderes (topo da tela) |
 | Pausar / som | Botões no canto superior direito |
 | Voar na vassoura | Joystick esquerdo para cima/baixo |
 
@@ -130,6 +182,10 @@ fantasmas**; gelo só deixa lento (não congela fantasma).
   plataformas, posição do segredo e tempo para a estrela de velocidade.
 - `assets/sprites/` e `assets/backgrounds/` – os PNGs pixel art.
 - `tools/generate_sprites.py` – o script que desenha os sprites.
+- `tools/teste_v3.gd` – teste headless da v3 (35 verificações: bloqueio,
+  tiro/combo/cristal, chefão, vitória, cartas, save, 6 missões, touch).
+- `tools/capturas_v3.gd` – gera capturas reais de cada tela para conferir.
+- `docs/ESTUDO-PIXEL-ART.md` – o estudo de pixel art que guiou a v3.
 
 ## Física
 
@@ -145,7 +201,8 @@ fantasmas**; gelo só deixa lento (não congela fantasma).
 
 - As missões variam cenário, inimigos, ritmo, plataformas, segredo e
   chefão, mas ainda compartilham a estrutura geral de fase (chão, pontes
-  e arena). Desenho de fase totalmente próprio por missão é o próximo passo.
+  e arena). Desenho de fase totalmente próprio por missão é o próximo passo
+  (ver [docs/ESTUDO-PIXEL-ART.md](docs/ESTUDO-PIXEL-ART.md), seção 7).
 - Os cenários são recortes da imagem de referência (parallax simples,
   sem camadas separadas; pode ter uma emendinha no canto superior esquerdo).
 - Os sprites são pixel art desenhada por código: originais, mas você pode
