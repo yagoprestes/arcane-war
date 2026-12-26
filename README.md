@@ -40,6 +40,32 @@ a anterior; **estrelas** (1 a 3 por fase), **recordes** de pontos e tempo,
 **desafio opcional** e **segredo** de cada fase ficam salvos — motivo pra
 rejogar. A lista completa dos 76 chefes vive em `scripts/level_data.gd`.
 
+## O que tem de novo (v4.2.0) — crie seu mago + vassoura refeita
+
+Na tela de início, o menu **CRIAR PERSONAGEM** (depois vira **MEU
+PERSONAGEM**) deixa você montar o seu mago: **nome** (digite ou aperte
+SORTEAR), cor do **manto**, do **chapéu**, tom de **pele**, cor do
+**cabelo**, cor da **gema da varinha** e um **acessório** (cachecol,
+estrela no chapéu, cinto dourado ou pena mágica). A prévia grande anima
+e mostra também o tamanho real na fase; botões **ALEATÓRIO** e
+**CLÁSSICO** ajudam. O personagem aparece nas fases com as cores
+escolhidas (recolorização em runtime do sprite, sem arquivo novo), o
+nome aparece na HUD e na tela de vitória, e tudo fica salvo **só neste
+aparelho/navegador** — nada é enviado para servidor. Quem já jogava
+continua com o visual padrão e pode criar quando quiser; o JOGAR nunca
+fica travado atrás da criação.
+
+A **vassoura voadora foi refeita** desenhada em código: cerdas em leque
+com fios individuais balançando, amarração carmesim com listras
+douradas, cabo de madeira com veios e nó, assento de couro com estribo,
+fitas roxas ondulando e gema brilhante na ponta (na cor da gema do seu
+personagem!). Esperando coleta ela flutua com halo e faíscas; voando,
+inclina com a subida/descida e solta rastro mágico das cerdas. O tempo
+de voo virou mini-vassoura + barrinha na HUD.
+
+O estudo de personagens de pixel art que guiou as paletas, os
+acessórios e a leitura está em `docs/ESTUDO-PERSONAGENS.md`.
+
 ## O que tem de novo (v4.1.0) — chefe de escudo bloqueia: BLOQUEIO!
 
 Você perguntou por que o segundo chefe (Coruja do Eclipse Menor, um

@@ -22,7 +22,7 @@ const WORLD_W := 4400.0 # largura padrao; cada fase define a sua
 const GROUND_Y := 540.0
 const GRAVITY := 1900.0
 const SAVE_PATH := "user://arcane_war_save.cfg"
-const VERSAO := "v4.1.0"
+const VERSAO := "v4.2.0"
 # Paleta reservada (estudo de pixel art): vermelho = perigo, dourado =
 # recompensa/selecao, ciano = interativo/cristal, verde = cura.
 const COR_PERIGO := Color(1.0, 0.16, 0.24)
@@ -79,6 +79,8 @@ var p_anim := 0.0
 var p_crouch := false
 var p_jumps := 0 # pulos usados no ar (pulo duplo)
 var flying := 0.0
+var vassoura_inclina := 0.0 # inclinacao suave da vassoura no voo
+var _vass_silhueta := false # desenho da vassoura em silhueta (titulo)
 var special_meter := 35.0
 var p_kb := Vector2.ZERO
 
@@ -193,6 +195,73 @@ const UPGRADE_POOL := [
 	{"id":"critico", "nome":"Olho do Caçador", "desc":"15% de chance de dano crítico x2", "cat":"ofensiva", "num":"15% x2"},
 ]
 
+# ---------------- personagem criado pelo jogador ----------------
+# Cores por parte do corpo (indice 0 = visual original). Paletas pensadas
+# para leitura: saturadas e nem claras nem escuras demais sobre qualquer
+# fundo; a sombra de cada parte e derivada da cor escolhida.
+const PERS_CORES := {
+	"capa": [["Carmesim", Color(0.50, 0.11, 0.20)],
+		["Roxo Real", Color(0.36, 0.16, 0.62)],
+		["Azul Noite", Color(0.14, 0.34, 0.66)],
+		["Verde Floresta", Color(0.12, 0.48, 0.29)],
+		["Preto Eclipse", Color(0.16, 0.14, 0.22)],
+		["Vinho", Color(0.36, 0.10, 0.20)],
+		["Cinza Pedra", Color(0.29, 0.31, 0.38)],
+		["Teal", Color(0.10, 0.33, 0.38)]],
+	"chapeu": [["Roxo Arcano", Color(0.20, 0.15, 0.43)],
+		["Vinho", Color(0.43, 0.12, 0.23)],
+		["Verde Musgo", Color(0.18, 0.37, 0.23)],
+		["Marrom Couro", Color(0.42, 0.26, 0.15)],
+		["Preto", Color(0.14, 0.13, 0.18)],
+		["Areia", Color(0.66, 0.54, 0.32)],
+		["Azul do Mar", Color(0.12, 0.31, 0.47)],
+		["Dourado Velho", Color(0.66, 0.50, 0.14)]],
+	"pele": [["Clara", Color(0.95, 0.77, 0.60)],
+		["Muito clara", Color(1.0, 0.85, 0.70)],
+		["Morena clara", Color(0.91, 0.69, 0.53)],
+		["Morena", Color(0.79, 0.54, 0.37)],
+		["Morena escura", Color(0.65, 0.42, 0.26)],
+		["Negra", Color(0.49, 0.29, 0.18)],
+		["Negra escura", Color(0.35, 0.21, 0.13)],
+		["Verde magia", Color(0.62, 0.84, 0.54)]],
+	"cabelo": [["Castanho", Color(0.29, 0.17, 0.11)],
+		["Preto", Color(0.11, 0.09, 0.07)],
+		["Loiro", Color(0.91, 0.77, 0.42)],
+		["Ruivo", Color(0.71, 0.31, 0.16)],
+		["Branco", Color(0.91, 0.91, 0.94)],
+		["Azul", Color(0.23, 0.42, 0.85)],
+		["Rosa", Color(0.91, 0.48, 0.69)],
+		["Verde", Color(0.23, 0.65, 0.33)]],
+	"gema": [["Ciano", Color(0.47, 0.90, 1.0)],
+		["Roxa", Color(0.61, 0.36, 1.0)],
+		["Dourada", Color(1.0, 0.79, 0.23)],
+		["Verde", Color(0.29, 0.87, 0.50)],
+		["Vermelha", Color(1.0, 0.29, 0.35)],
+		["Rosa", Color(1.0, 0.48, 0.76)],
+		["Branca", Color(1.0, 1.0, 1.0)],
+		["Laranja", Color(1.0, 0.54, 0.23)]],
+}
+const PERS_ACESSORIOS := ["Nenhum", "Cachecol", "Estrela no chapéu",
+	"Cinto dourado", "Pena mágica"]
+const PERS_NOMES := ["Kael", "Luna", "Théo", "Morgana", "Finn", "Aurora",
+	"Ravi", "Serena", "Dante", "Iris", "Otto", "Vera", "Hugo", "Nina",
+	"Elio", "Maya", "Gael", "Cora", "Ivo", "Lia"]
+const PERS_LINHAS := ["nome", "capa", "chapeu", "pele", "cabelo", "gema",
+	"acessorio"]
+const PERS_ROTULOS := {"nome": "Nome", "capa": "Manto",
+	"chapeu": "Chapéu", "pele": "Pele",
+	"cabelo": "Cabelo", "gema": "Gema",
+	"acessorio": "Acessório"}
+
+var personagem := {"nome": "", "capa": 0, "chapeu": 0, "pele": 0,
+	"cabelo": 0, "gema": 0, "acessorio": 0, "criado": false}
+var _pers_backup := {}
+var criar_foco := 0
+var title_foco := 0
+var nome_edit: LineEdit
+var tex_mago_original := {} # imagens originais (copia, p/ recolorir)
+var tex_mago_tex_original := {} # texturas originais (silhueta do titulo)
+
 func _ready() -> void:
 	randomize()
 	var lbl := Label.new()
@@ -203,7 +272,8 @@ func _ready() -> void:
 	add_child(som)
 	var names := ["mage_idle","mage_run1","mage_run2","mage_jump","mage_shoot",
 		"spider","boss_spider","boss_knight","boss_guardian","boss_sorcerer",
-		"boss_serpent","boss_nyxaroth","ghost","bat1","bat2","knight","broom","ground","platform"]
+		"boss_serpent","boss_nyxaroth","ghost","bat1","bat2","knight","ground","platform"]
+	# a vassoura nao e mais sprite: e desenhada em codigo (_draw_vassoura)
 	for n in names:
 		tex[n] = load("res://assets/sprites/" + n + ".png")
 	tex["bg_far"] = load("res://assets/backgrounds/bg_far.png")
@@ -217,7 +287,33 @@ func _ready() -> void:
 		best_time.append(0.0)
 		segredos.append(false)
 		desafios_done.append(false)
+	for frame_m in ["mage_idle", "mage_run1", "mage_run2", "mage_jump",
+			"mage_shoot"]:
+		tex_mago_tex_original[frame_m] = tex[frame_m]
+		tex_mago_original[frame_m] = tex[frame_m].get_image().duplicate()
+	# campo de nome da criacao de personagem (so aparece nessa tela)
+	nome_edit = LineEdit.new()
+	nome_edit.position = Vector2(648, 96)
+	nome_edit.size = Vector2(296, 46)
+	nome_edit.max_length = 16
+	nome_edit.placeholder_text = "Digite o nome..."
+	nome_edit.add_theme_font_size_override("font_size", 25)
+	nome_edit.add_theme_color_override("font_color", Color(1, 0.95, 0.85))
+	nome_edit.add_theme_color_override("font_placeholder_color",
+		Color(0.65, 0.68, 0.85))
+	var estilo_campo := StyleBoxFlat.new()
+	estilo_campo.bg_color = Color(0.07, 0.07, 0.18, 0.97)
+	estilo_campo.border_color = COR_OURO
+	estilo_campo.set_border_width_all(2)
+	estilo_campo.set_corner_radius_all(6)
+	estilo_campo.content_margin_left = 12
+	nome_edit.add_theme_stylebox_override("normal", estilo_campo)
+	nome_edit.add_theme_stylebox_override("focus", estilo_campo)
+	nome_edit.visible = false
+	nome_edit.text_changed.connect(_on_nome_digitado)
+	add_child(nome_edit)
 	_load_save()
+	_aplicar_personagem()
 	_aplicar_volumes()
 	_detect_touch_mode()
 	_aplicar_layout_touch()
@@ -293,6 +389,17 @@ func _load_save() -> void:
 				stars[marco] = clampi(int(st2[m]), 0, 3)
 			if m < bs2.size():
 				best_score[marco] = int(bs2[m])
+	# personagem criado (save antigo sem ele: visual padrao, sem travar)
+	if cfg.has_section("personagem"):
+		personagem["nome"] = str(cfg.get_value("personagem", "nome", ""))
+		for parte in ["capa", "chapeu", "pele", "cabelo", "gema"]:
+			personagem[parte] = clampi(
+				int(cfg.get_value("personagem", parte, 0)), 0,
+				PERS_CORES[parte].size() - 1)
+		personagem["acessorio"] = clampi(
+			int(cfg.get_value("personagem", "acessorio", 0)), 0,
+			PERS_ACESSORIOS.size() - 1)
+		personagem["criado"] = bool(cfg.get_value("personagem", "criado", false))
 	select_mundo = int(fases[clampi(unlocked, 0, fases.size() - 1)]["mundo"])
 	select_foco = unlocked
 
@@ -322,7 +429,157 @@ func _save() -> void:
 	cfg.set_value("opcoes", "mudo", som.mudo)
 	for chave in opcoes.keys():
 		cfg.set_value("opcoes", chave, opcoes[chave])
+	# personagem: fica so no save local deste aparelho/navegador
+	cfg.set_value("personagem", "nome", str(personagem["nome"]))
+	for parte in ["capa", "chapeu", "pele", "cabelo", "gema", "acessorio"]:
+		cfg.set_value("personagem", parte, int(personagem[parte]))
+	cfg.set_value("personagem", "criado", bool(personagem["criado"]))
 	cfg.save(SAVE_PATH)
+
+# ---------------- personagem: cores, recolorizacao, tela ----------------
+
+func _cor_pers(parte: String) -> Color:
+	var lista: Array = PERS_CORES[parte]
+	return lista[clampi(int(personagem[parte]), 0, lista.size() - 1)][1]
+
+func _nome_mago() -> String:
+	var n := str(personagem["nome"]).strip_edges()
+	return n if n != "" else "Mago"
+
+func _sombra_rampa(cor: Color, quanto: float) -> Color:
+	# rampa de cor (estudo de personagens): sombra escurece E esfria,
+	# em vez de so multiplicar o brilho
+	return cor.darkened(quanto).lerp(Color(0.10, 0.12, 0.30), 0.18)
+
+func _aplicar_personagem() -> void:
+	# Recoloriza os frames do mago em runtime trocando as cores exatas da
+	# paleta original (29 cores) pelas escolhidas, com sombra em rampa.
+	# Sem binario novo e sem tocar no sprite guardado no repositorio.
+	# O contorno escuro original nunca e recolorido (ancora de leitura).
+	var mapa := {
+		Color8(0x80, 0x1c, 0x34).to_rgba32(): _cor_pers("capa"),
+		Color8(0x5c, 0x12, 0x28).to_rgba32(): _sombra_rampa(_cor_pers("capa"), 0.38),
+		Color8(0x34, 0x26, 0x6e).to_rgba32(): _cor_pers("chapeu"),
+		Color8(0x26, 0x1a, 0x54).to_rgba32(): _sombra_rampa(_cor_pers("chapeu"), 0.35),
+		Color8(0xf2, 0xc4, 0x9a).to_rgba32(): _cor_pers("pele"),
+		Color8(0xd6, 0x9e, 0x6e).to_rgba32(): _sombra_rampa(_cor_pers("pele"), 0.20),
+		Color8(0x4a, 0x2c, 0x1c).to_rgba32(): _cor_pers("cabelo"),
+		Color8(0x78, 0xe6, 0xff).to_rgba32(): _cor_pers("gema"),
+	}
+	for frame_m in tex_mago_original.keys():
+		var img: Image = tex_mago_original[frame_m].duplicate()
+		for y in img.get_height():
+			for x in img.get_width():
+				var px := img.get_pixel(x, y)
+				if px.a > 0.05 and mapa.has(px.to_rgba32()):
+					img.set_pixel(x, y, mapa[px.to_rgba32()])
+		tex[frame_m] = ImageTexture.create_from_image(img)
+
+func _on_nome_digitado(texto: String) -> void:
+	personagem["nome"] = texto.strip_edges().substr(0, 16)
+
+func _sortear_nome() -> void:
+	var novo: String = PERS_NOMES[randi() % PERS_NOMES.size()]
+	if novo == str(personagem["nome"]):
+		novo = PERS_NOMES[(PERS_NOMES.find(novo) + 1) % PERS_NOMES.size()]
+	personagem["nome"] = novo
+	nome_edit.text = novo
+	som.tocar("clique", 1.3, -6.0)
+
+func _personagem_aleatorio() -> void:
+	for parte in ["capa", "chapeu", "pele", "cabelo", "gema"]:
+		personagem[parte] = randi() % PERS_CORES[parte].size()
+	personagem["acessorio"] = randi() % PERS_ACESSORIOS.size()
+	if str(personagem["nome"]).strip_edges() == "":
+		_sortear_nome()
+	_aplicar_personagem()
+	som.tocar("cristal_grande", 1.1, -6.0)
+
+func _mudar_pers(linha: String, dir: int) -> void:
+	if linha == "nome":
+		_sortear_nome()
+		return
+	if linha == "acessorio":
+		personagem["acessorio"] = wrapi(int(personagem["acessorio"]) + dir,
+			0, PERS_ACESSORIOS.size())
+	else:
+		personagem[linha] = wrapi(int(personagem[linha]) + dir,
+			0, PERS_CORES[linha].size())
+		_aplicar_personagem()
+	som.tocar("clique", 1.2, -6.0)
+
+func _abrir_criar() -> void:
+	_pers_backup = personagem.duplicate()
+	criar_foco = 0
+	state = "criar"
+	nome_edit.text = str(personagem["nome"])
+	nome_edit.visible = true
+	_som_extra("menu_abrir")
+
+func _fechar_criar(salvar: bool) -> void:
+	if salvar:
+		if str(personagem["nome"]).strip_edges() == "":
+			personagem["nome"] = PERS_NOMES[randi() % PERS_NOMES.size()]
+		personagem["criado"] = true
+		_save()
+		_som_extra("confirmar")
+		_show_msg("Personagem salvo: " + _nome_mago() + "!")
+	else:
+		personagem = _pers_backup.duplicate()
+		_aplicar_personagem()
+		_som_extra("voltar")
+	nome_edit.visible = false
+	nome_edit.release_focus()
+	state = "title"
+
+func _criar_linha_rect(i: int) -> Rect2:
+	return Rect2(500, 92 + i * 62, 580, 54)
+
+func _criar_btn_rect(i: int) -> Rect2:
+	# 0 aleatorio, 1 classico, 2 salvar, 3 voltar
+	return Rect2(500 + i * 148, 548, 136, 52)
+
+func _tap_criar(m: Vector2) -> void:
+	# sortear nome (dado)
+	if Rect2(956, 96, 112, 46).has_point(m):
+		criar_foco = 0
+		_sortear_nome()
+		return
+	for i in range(1, PERS_LINHAS.size()):
+		var linha: String = PERS_LINHAS[i]
+		var r := _criar_linha_rect(i)
+		if not r.has_point(m):
+			continue
+		criar_foco = i
+		if linha == "acessorio":
+			_mudar_pers(linha, -1 if m.x < r.get_center().x else 1)
+			return
+		# amostras de cor clicaveis a direita do rotulo
+		for k in PERS_CORES[linha].size():
+			var centro := Vector2(684 + k * 48, r.get_center().y)
+			if m.distance_to(centro) < 24.0:
+				personagem[linha] = k
+				_aplicar_personagem()
+				som.tocar("clique", 1.2, -6.0)
+				return
+		_mudar_pers(linha, -1 if m.x < r.get_center().x else 1)
+		return
+	for b in 4:
+		if _criar_btn_rect(b).has_point(m):
+			match b:
+				0:
+					_personagem_aleatorio()
+				1: # classico: volta ao visual original
+					for parte in ["capa", "chapeu", "pele", "cabelo", "gema",
+							"acessorio"]:
+						personagem[parte] = 0
+					_aplicar_personagem()
+					som.tocar("clique", 1.1, -6.0)
+				2:
+					_fechar_criar(true)
+				3:
+					_fechar_criar(false)
+			return
 
 func _aplicar_layout_touch() -> void:
 	# posicao dos controles de toque (normal ou invertida), salva em opcoes
@@ -539,6 +796,7 @@ func start_game(missao: int = 0) -> void:
 	p_pos = checkpoint
 	p_vel = Vector2.ZERO
 	flying = 0.0
+	vassoura_inclina = 0.0
 	special_meter = 35.0
 	power_idx = 0
 	ammo.clear()
@@ -692,14 +950,44 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		som.ligar_musica()
 		var k: int = event.keycode
-		if k == KEY_M:
+		if k == KEY_M and not (state == "criar" and nome_edit.has_focus()):
 			som.alternar_mudo()
 			_save()
 			return
-		if state == "title" and (k == KEY_ENTER or k == KEY_SPACE):
-			state = "select"
-			_som_mundo(select_mundo)
-			_som_intensidade(0)
+		if state == "criar":
+			if nome_edit.has_focus():
+				if k == KEY_ENTER or k == KEY_ESCAPE or k == KEY_TAB:
+					nome_edit.release_focus()
+				return # digitando o nome: teclas sao do campo
+			if k == KEY_ESCAPE:
+				_fechar_criar(false)
+			elif k == KEY_ENTER:
+				_fechar_criar(true)
+			elif k == KEY_UP:
+				criar_foco = wrapi(criar_foco - 1, 0, PERS_LINHAS.size())
+				_som_extra("selecao", 1.1)
+			elif k == KEY_DOWN or k == KEY_TAB:
+				criar_foco = wrapi(criar_foco + 1, 0, PERS_LINHAS.size())
+				_som_extra("selecao", 1.1)
+			elif k == KEY_LEFT:
+				_mudar_pers(PERS_LINHAS[criar_foco], -1)
+			elif k == KEY_RIGHT or k == KEY_SPACE:
+				_mudar_pers(PERS_LINHAS[criar_foco], 1)
+			elif k == KEY_R:
+				_personagem_aleatorio()
+			return
+		if state == "title":
+			if show_help:
+				show_help = false
+				return
+			if k == KEY_UP:
+				title_foco = wrapi(title_foco - 1, 0, 5)
+				_som_extra("selecao", 1.1)
+			elif k == KEY_DOWN:
+				title_foco = wrapi(title_foco + 1, 0, 5)
+				_som_extra("selecao", 1.1)
+			elif k == KEY_ENTER or k == KEY_SPACE:
+				_ativar_titulo(title_foco)
 			return
 		if state == "select":
 			if k == KEY_ESCAPE:
@@ -799,7 +1087,30 @@ func _mudar_foco(dir: int) -> void:
 
 # botoes do titulo / pausa (retangulos compartilhados desenho+toque)
 func _title_btn_rect(i: int) -> Rect2:
-	return Rect2(426, 372 + i * 62, 300, 52)
+	return Rect2(426, 326 + i * 56, 300, 48)
+
+func _ativar_titulo(i: int) -> void:
+	title_foco = i
+	match i:
+		0:
+			_som_extra("confirmar")
+			state = "select"
+			_som_mundo(select_mundo)
+			_som_intensidade(0)
+		1:
+			som.tocar("clique")
+			_abrir_criar()
+		2:
+			som.tocar("clique")
+			show_help = true
+		3:
+			som.tocar("clique")
+			opcoes_volta = "title"
+			state = "opcoes"
+		4:
+			som.tocar("clique")
+			opcoes_volta = "title"
+			state = "colecao"
 
 func _pause_btn_rect(i: int) -> Rect2:
 	return Rect2(426, 214 + i * 55, 300, 48)
@@ -818,22 +1129,12 @@ func _tap(m: Vector2) -> void:
 			if show_help:
 				show_help = false
 				return
-			if _title_btn_rect(0).has_point(m):
-				_som_extra("confirmar")
-				state = "select"
-				_som_mundo(select_mundo)
-				_som_intensidade(0)
-			elif _title_btn_rect(1).has_point(m):
-				som.tocar("clique")
-				show_help = true
-			elif _title_btn_rect(2).has_point(m):
-				som.tocar("clique")
-				opcoes_volta = "title"
-				state = "opcoes"
-			elif _title_btn_rect(3).has_point(m):
-				som.tocar("clique")
-				opcoes_volta = "title"
-				state = "colecao"
+			for b in 5:
+				if _title_btn_rect(b).has_point(m):
+					_ativar_titulo(b)
+					return
+		"criar":
+			_tap_criar(m)
 		"select":
 			if _mundo_seta_rect(-1).has_point(m):
 				_mudar_mundo(-1)
@@ -1217,6 +1518,12 @@ func _update_player(delta: float) -> void:
 			"flip":p_facing < 0, "t":0.3, "cor":Color(1, 0.85, 0.4, 0.32)})
 	if flying > 0.0:
 		flying -= delta
+		if flying <= 0.0:
+			flying = 0.0
+			_popup(p_pos + Vector2(0, -150), "A vassoura cansou!",
+				Color(1, 0.85, 0.45), 26)
+			_burst(p_pos + Vector2(0, -40), Color(1, 0.85, 0.4), 16, 200.0)
+			som.tocar("vassoura", 0.7, -4.0)
 		var vy := 0.0
 		if _jump_held():
 			vy -= 1.0
@@ -1227,9 +1534,25 @@ func _update_player(delta: float) -> void:
 			vy -= 1.0
 		p_vel.y = vy * 300.0
 		p_vel.x = move * 400.0
-		if int(time * 20.0) % 2 == 0:
-			particles.append({"pos":p_pos + Vector2(-p_facing * 40, -46), "vel":Vector2(-p_facing * 60, 30),
-				"t":0.5, "color":Color(1, 0.85, 0.4), "r":3.0})
+		# inclinacao da vassoura segue a subida/descida, suave
+		var alvo_inclina: float = clampf(p_vel.y / 300.0, -1.0, 1.0) \
+			* 0.24 * p_facing
+		vassoura_inclina = lerpf(vassoura_inclina, alvo_inclina,
+			clampf(delta * 7.0, 0.0, 1.0))
+		# rastro magico saindo das cerdas: dourado + cor da gema
+		if int(time * 30.0) % 2 == 0:
+			var cauda := p_pos + Vector2(-p_facing * 108, -44
+				+ randf_range(-16, 16))
+			particles.append({"pos":cauda,
+				"vel":Vector2(-p_facing * randf_range(50, 110),
+					randf_range(-24, 44)),
+				"t":0.55, "color":Color(1, 0.85, 0.4, 0.9), "r":3.2})
+			var gema_r := _cor_pers("gema")
+			particles.append({"pos":cauda + Vector2(0, randf_range(-10, 10)),
+				"vel":Vector2(-p_facing * randf_range(30, 80),
+					randf_range(-36, 20)),
+				"t":0.7, "color":Color(gema_r.r, gema_r.g, gema_r.b, 0.85),
+				"r":2.6})
 	else:
 		var grav: float = GRAVITY
 		if p_vel.y > 60.0:
@@ -2159,6 +2482,11 @@ func _draw() -> void:
 		_draw_portrait_hint()
 		_draw_fade()
 		return
+	if state == "criar":
+		_draw_criar()
+		_draw_portrait_hint()
+		_draw_fade()
+		return
 	draw_set_transform(shake_off, 0, Vector2.ONE)
 	_draw_world()
 	draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
@@ -2259,8 +2587,8 @@ func _text_at(t: String, pos: Vector2, size: int, color: Color) -> void:
 	_texto(t, pos, size, color)
 
 
-func _button(r: Rect2, label: String, size: int = 30) -> void:
-	var hover := r.has_point(get_global_mouse_position()) and not touch_mode
+func _button(r: Rect2, label: String, size: int = 30, foco: bool = false) -> void:
+	var hover := (r.has_point(get_global_mouse_position()) and not touch_mode) or foco
 	var rr := r
 	if hover:
 		rr.position.x += 8.0 # desliza e brilha ao passar o mouse / tocar
@@ -2306,7 +2634,7 @@ func _draw_background() -> void:
 	var bg: Texture2D = tex["bg_" + fundo]
 	var bw: float = VIEW_H * bg.get_width() / bg.get_height()
 	var off: float = -fmod(camera_x * 0.35, bw)
-	if state in ["title", "select", "opcoes", "colecao"]:
+	if state in ["title", "select", "opcoes", "colecao", "criar"]:
 		off = -fmod(time * 14.0, bw)
 	for k in range(-1, 3):
 		var tx: float = off + k * bw
@@ -2332,7 +2660,7 @@ func _draw_background() -> void:
 
 func _draw_clima(clima: String) -> void:
 	# clima em codigo, posicoes deterministicas pelo tempo (sem estado)
-	if clima == "limpo" or state in ["title", "select", "opcoes", "colecao"]:
+	if clima == "limpo" or state in ["title", "select", "opcoes", "colecao", "criar"]:
 		return
 	match clima:
 		"chuva":
@@ -2608,6 +2936,360 @@ func _sombra_blob(pos_mundo: Vector2, raio: float, chao_y: float = GROUND_Y) -> 
 	draw_circle(Vector2.ZERO, raio * k, Color(0.02, 0.02, 0.06, 0.42 * k))
 	draw_set_transform(shake_off, 0, Vector2.ONE)
 
+# ---------------- vassoura voadora (arte em codigo) ----------------
+# Desenhada em camadas, sem sprite: cerdas em leque com fios individuais,
+# amarracao carmesim com faixas douradas, cabo de madeira com veios e no,
+# assento de couro, fita roxa ondulando e gema roxa brilhante na ponta.
+# Coordenadas locais: frente (ponta do cabo) em +x, cerdas em -x.
+
+func _vc(c: Color) -> Color:
+	# cor da vassoura (ou silhueta escura com leve variacao no titulo,
+	# para as cerdas nao virarem uma bola preta)
+	if _vass_silhueta:
+		return Color(0.05, 0.04, 0.12, 0.72 + 0.28 * c.get_luminance())
+	return c
+
+func _faisca(centro: Vector2, r: float, cor: Color) -> void:
+	# estrela de 4 pontas (brilho magico)
+	var pts := PackedVector2Array()
+	for i in 8:
+		var ang := i * PI / 4.0
+		var rad: float = r if i % 2 == 0 else r * 0.30
+		pts.append(centro + Vector2(cos(ang), sin(ang)) * rad)
+	draw_colored_polygon(pts, cor)
+
+func _draw_vassoura(centro: Vector2, escala: float, flip: bool,
+		rot: float = 0.0, balanco: float = 1.0) -> void:
+	# centro = meio do cabo, em coordenadas de tela
+	var pulso: float = 0.5 + 0.5 * sin(time * 4.2)
+	draw_set_transform(centro + shake_off, rot,
+		Vector2(-escala if flip else escala, escala))
+	# brilho magico atras da gema e das cerdas
+	if not _vass_silhueta:
+		draw_circle(Vector2(100, 0), 30.0 + pulso * 7.0,
+			Color(0.62, 0.38, 1.0, 0.16 + pulso * 0.10))
+		draw_circle(Vector2(-72, 0), 44.0, Color(1.0, 0.82, 0.30, 0.07))
+	# leque de cerdas: silhueta escura (contorno) + fundo + fios
+	var leque := PackedVector2Array([
+		Vector2(-28, -15), Vector2(-62, -30), Vector2(-96, -40),
+		Vector2(-114, -30), Vector2(-118, -8), Vector2(-116, 14),
+		Vector2(-106, 34), Vector2(-78, 42), Vector2(-44, 30),
+		Vector2(-28, 15)])
+	draw_colored_polygon(leque, _vc(Color(0.16, 0.09, 0.04)))
+	var leque2 := PackedVector2Array()
+	for p in leque:
+		leque2.append(p * 0.94 + Vector2(3, 0))
+	draw_colored_polygon(leque2, _vc(Color(0.55, 0.36, 0.13)))
+	var palha := [Color(0.93, 0.76, 0.38), Color(0.85, 0.64, 0.28),
+		Color(0.97, 0.85, 0.52), Color(0.74, 0.52, 0.20),
+		Color(0.89, 0.70, 0.34)]
+	for i in 19:
+		var t := float(i) / 18.0
+		var onda: float = sin(time * 6.0 + t * 5.0) * balanco
+		var ini := Vector2(-36, lerpf(-12.0, 12.0, t))
+		var meio := Vector2(-72, lerpf(-26.0, 28.0, t) + onda * 2.0)
+		var fim := Vector2(-104.0 - 12.0 * sin(t * PI),
+			lerpf(-37.0, 39.0, t) + onda * (2.0 + 5.0 * absf(t - 0.5)))
+		var cor_fio: Color = _vc(palha[i % palha.size()])
+		draw_polyline(PackedVector2Array([ini, meio]), cor_fio, 6.0, true)
+		draw_polyline(PackedVector2Array([meio, fim]), cor_fio, 3.6, true)
+		if i % 3 == 1: # fio claro por cima: textura da palha
+			draw_polyline(PackedVector2Array([ini + Vector2(0, -1.6),
+				meio + Vector2(0, -1.6), fim + Vector2(0, -1.2)]),
+				_vc(Color(1.0, 0.92, 0.62)), 1.7, true)
+	# fitas roxas ondulando atras da amarracao (linha grossa: nunca
+	# auto-intersecta como poligono)
+	for f in 2:
+		var base_f := Vector2(-30, -10 + f * 10)
+		var pts_f := PackedVector2Array()
+		for k in 7:
+			var tf := float(k) / 6.0
+			pts_f.append(base_f + Vector2(-tf * 54.0,
+				sin(time * 7.0 - tf * 5.0 + f * 1.7) * (2.0 + tf * 7.0)
+				* balanco + tf * 18.0))
+		draw_polyline(pts_f, _vc(Color(0.24, 0.12, 0.46)), 9.5, true)
+		draw_polyline(pts_f,
+			_vc(Color(0.42, 0.22, 0.78) if f == 0 else Color(0.55, 0.32, 0.92)),
+			6.5, true)
+	# cabo de madeira: contorno, corpo, luz em cima, veios e no
+	var cabo := PackedVector2Array([
+		Vector2(-26, -7), Vector2(8, -8), Vector2(48, -7), Vector2(84, -5),
+		Vector2(97, -2), Vector2(97, 3), Vector2(84, 6), Vector2(48, 8),
+		Vector2(8, 9), Vector2(-26, 8)])
+	var cabo_out := PackedVector2Array()
+	for p in cabo:
+		cabo_out.append(p + Vector2(0, -2.6 if p.y < 0 else 2.6))
+	draw_colored_polygon(cabo_out, _vc(Color(0.15, 0.08, 0.03)))
+	draw_colored_polygon(cabo, _vc(Color(0.54, 0.35, 0.17)))
+	draw_polyline(PackedVector2Array([Vector2(-22, -5), Vector2(10, -6),
+		Vector2(48, -5), Vector2(84, -3)]), _vc(Color(0.80, 0.57, 0.30)), 3.2, true)
+	for v in 3:
+		var yv := -1.5 + v * 3.2
+		var pts_v := PackedVector2Array()
+		for k in 7:
+			var tv := float(k) / 6.0
+			pts_v.append(Vector2(lerpf(-18.0, 88.0, tv),
+				yv + sin(tv * 9.0 + v * 2.1) * 1.3))
+		draw_polyline(pts_v, _vc(Color(0.38, 0.23, 0.10)), 1.8, true)
+	draw_arc(Vector2(38, 1), 4.6, 0, TAU, 18, _vc(Color(0.34, 0.20, 0.09)), 2.0)
+	draw_arc(Vector2(38, 1), 2.2, 0, TAU, 14, _vc(Color(0.30, 0.17, 0.07)), 1.8)
+	# amarracao: faixa carmesim com cordas e listras douradas
+	var amar := PackedVector2Array([
+		Vector2(-46, -14), Vector2(-20, -16), Vector2(-17, 0),
+		Vector2(-20, 16), Vector2(-46, 14), Vector2(-49, 0)])
+	draw_colored_polygon(amar, _vc(Color(0.14, 0.05, 0.08)))
+	var amar2 := PackedVector2Array()
+	for p in amar:
+		amar2.append(p * 0.92 + Vector2(-1, 0))
+	draw_colored_polygon(amar2, _vc(Color(0.50, 0.12, 0.24)))
+	for k in 4:
+		var xk := -42.0 + k * 6.5
+		draw_line(Vector2(xk, -13), Vector2(xk + 3, 13),
+			_vc(Color(0.96, 0.78, 0.30)), 2.6)
+	draw_line(Vector2(-46, -14), Vector2(-20, -16),
+		_vc(Color(0.72, 0.26, 0.38)), 3.0)
+	# assento de couro com borda dourada e estribo pendurado
+	draw_line(Vector2(10, 7), Vector2(5, 25), _vc(Color(0.30, 0.18, 0.09)), 3.4)
+	draw_arc(Vector2(5, 27), 6.0, 0, PI, 14, _vc(Color(0.96, 0.78, 0.30)), 3.0)
+	var assento := PackedVector2Array([
+		Vector2(-14, -8), Vector2(-10, -15), Vector2(30, -16),
+		Vector2(40, -10), Vector2(38, -6), Vector2(-8, -5)])
+	draw_colored_polygon(assento, _vc(Color(0.16, 0.06, 0.08)))
+	var assento2 := PackedVector2Array()
+	for p in assento:
+		assento2.append(p + Vector2(0, 1.8))
+	draw_colored_polygon(assento2, _vc(Color(0.56, 0.14, 0.22)))
+	draw_polyline(PackedVector2Array([Vector2(-10, -13), Vector2(30, -14),
+		Vector2(38, -9)]), _vc(Color(0.96, 0.78, 0.30)), 2.6, true)
+	for k in 5:
+		draw_circle(Vector2(-4 + k * 9, -9.5), 1.5, _vc(Color(1.0, 0.88, 0.45)))
+	# runa dourada gravada no cabo
+	var runa := Vector2(66, 0)
+	draw_colored_polygon(PackedVector2Array([runa + Vector2(0, -6),
+		runa + Vector2(5, 0), runa + Vector2(0, 6), runa + Vector2(-5, 0)]),
+		_vc(Color(1.0, 0.82, 0.30, 0.65 + pulso * 0.35)))
+	draw_circle(runa, 1.8, _vc(Color(0.35, 0.20, 0.08)))
+	# ponta: anel dourado + gema roxa brilhante
+	draw_circle(Vector2(99, 0), 11.5, _vc(Color(0.16, 0.10, 0.04)))
+	draw_circle(Vector2(99, 0), 10.0, _vc(Color(0.96, 0.78, 0.30)))
+	draw_circle(Vector2(99, 0), 7.6, _vc(_cor_pers("gema")))
+	draw_circle(Vector2(97, -2), 3.6,
+		_vc(_cor_pers("gema").lightened(0.45)))
+	draw_circle(Vector2(96, -3), 1.7, _vc(Color.WHITE))
+	if not _vass_silhueta:
+		_faisca(Vector2(99, -16), 6.0 + pulso * 4.0,
+			Color(1.0, 0.90, 0.50, 0.55 + pulso * 0.45))
+		_faisca(Vector2(-88, -30), 4.5 + (1.0 - pulso) * 3.0,
+			Color(1.0, 0.85, 0.40, 0.7))
+	draw_set_transform(shake_off, 0, Vector2.ONE)
+
+func _draw_acessorio_mago(base_pes: Vector2, escala: float, dir: int) -> void:
+	# acessorio do personagem em codigo, sobre o sprite (base = pes, tela).
+	# Coordenadas no espaco do sprite em jogo (132x154), frente em +x.
+	var acc := int(personagem["acessorio"])
+	if acc == 0:
+		return
+	draw_set_transform(base_pes + shake_off, 0,
+		Vector2(dir * escala, escala))
+	match acc:
+		1: # cachecol roxo com listras douradas, ponta ondulando atras
+			var pts_c := PackedVector2Array()
+			for k in 7:
+				var t := float(k) / 6.0
+				pts_c.append(Vector2(-10 - t * 34,
+					-92 + t * 46 + sin(time * 6.0 - t * 4.0) * 5.0))
+			draw_polyline(pts_c, Color(0.16, 0.08, 0.30), 15.0, true)
+			draw_polyline(pts_c, _cor_pers("gema").darkened(0.30), 11.0, true)
+			for k in 3:
+				var t3 := 0.25 + k * 0.3
+				draw_line(Vector2(-16 - t3 * 34, -92 + t3 * 46),
+					Vector2(-4 - t3 * 34, -92 + t3 * 46),
+					Color(0.96, 0.78, 0.30), 3.0)
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(-27, -104), Vector2(27, -104), Vector2(24, -88),
+				Vector2(-24, -88)]), Color(0.16, 0.08, 0.30))
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(-25, -102), Vector2(25, -102), Vector2(22, -90),
+				Vector2(-22, -90)]), _cor_pers("gema").darkened(0.18))
+			draw_line(Vector2(-25, -96), Vector2(25, -96),
+				Color(0.96, 0.78, 0.30), 3.0)
+			draw_circle(Vector2(14, -94), 6.0, _cor_pers("gema").darkened(0.38))
+		2: # estrela dourada brilhante na faixa do chapeu
+			var pulso_e: float = 0.5 + 0.5 * sin(time * 4.5)
+			draw_circle(Vector2(2, -148), 19.0 + pulso_e * 5.0,
+				Color(1.0, 0.82, 0.30, 0.20 + pulso_e * 0.14))
+			_draw_star(Vector2(2, -148), 15.5, true)
+			_faisca(Vector2(20, -162), 5.0 + pulso_e * 3.5,
+				Color(1.0, 0.92, 0.55, 0.9))
+			_faisca(Vector2(-16, -160), 4.0 + (1.0 - pulso_e) * 3.0,
+				Color(1.0, 0.92, 0.55, 0.8))
+		3: # cinto dourado largo com fivela da cor da gema
+			draw_rect(Rect2(-31, -56, 62, 15), Color(0.20, 0.13, 0.04))
+			draw_rect(Rect2(-29, -54, 58, 11), Color(0.85, 0.64, 0.18))
+			draw_rect(Rect2(-29, -54, 58, 4), Color(1.0, 0.85, 0.38))
+			for k in 5:
+				draw_circle(Vector2(-22 + k * 11, -48.5), 2.2,
+					Color(0.55, 0.38, 0.10))
+			draw_rect(Rect2(-9, -57, 18, 17), Color(0.20, 0.13, 0.04))
+			draw_rect(Rect2(-7, -55, 14, 13), Color(0.96, 0.78, 0.30))
+			draw_circle(Vector2.ZERO + Vector2(0, -48.5), 4.6, _cor_pers("gema"))
+			draw_circle(Vector2(-1.5, -50), 1.6, Color.WHITE)
+		4: # pena magica espetada no chapeu, balancando
+			var bal: float = sin(time * 3.2) * 4.0
+			var pena := PackedVector2Array([
+				Vector2(-12, -124), Vector2(-26, -148 + bal * 0.4),
+				Vector2(-44, -166 + bal), Vector2(-30, -140 + bal * 0.5),
+				Vector2(-16, -118)])
+			draw_colored_polygon(pena, Color(0.10, 0.22, 0.26))
+			var pena2 := PackedVector2Array()
+			for p in pena:
+				pena2.append(p + Vector2(2, -1))
+			draw_colored_polygon(pena2, Color(0.16, 0.72, 0.72))
+			draw_polyline(PackedVector2Array([Vector2(-13, -122),
+				Vector2(-28, -146 + bal * 0.4), Vector2(-42, -163 + bal)]),
+				Color(0.85, 0.98, 0.95), 2.6, true)
+			for k in 4:
+				var t4 := 0.25 + k * 0.2
+				var pp4 := Vector2(lerpf(-16.0, -40.0, t4),
+					lerpf(-128.0, -160.0 + bal, t4))
+				draw_line(pp4, pp4 + Vector2(9, 3),
+					Color(0.10, 0.45, 0.48), 2.0)
+			draw_circle(Vector2(-12, -124), 5.0, Color(0.96, 0.78, 0.30))
+	draw_set_transform(shake_off, 0, Vector2.ONE)
+
+func _draw_criar() -> void:
+	_panel()
+	_draw_panel(Rect2(36, 18, 1080, 612))
+	_center_text("MEU PERSONAGEM" if bool(personagem["criado"])
+		else "CRIAR PERSONAGEM", 42, COR_OURO, -262)
+	# ---- previa grande animada sobre cenario do jogo ----
+	var previa := Rect2(64, 92, 404, 434)
+	draw_texture_rect_region(tex["bg_academia"], previa,
+		Rect2(160, 0, 760, 648))
+	draw_rect(previa, Color(0.03, 0.03, 0.10, 0.28))
+	draw_rect(previa, COR_OURO, false, 2.0)
+	var centro_p := Vector2(298, 492)
+	var pulso_p: float = 0.5 + 0.5 * sin(time * 2.6)
+	draw_circle(centro_p + Vector2(0, -150), 158.0 + pulso_p * 8.0,
+		Color(0.62, 0.42, 1.0, 0.13 + pulso_p * 0.07))
+	draw_arc(centro_p + Vector2(0, -150), 166.0, time * 0.7,
+		time * 0.7 + TAU * 0.8, 48, Color(1.0, 0.85, 0.40, 0.65), 3.0)
+	# pedestal de pedra
+	draw_set_transform(centro_p + Vector2(0, 8), 0, Vector2(1, 0.22))
+	draw_circle(Vector2.ZERO, 118.0, Color(0.10, 0.10, 0.20, 0.9))
+	draw_circle(Vector2.ZERO, 104.0, Color(0.24, 0.24, 0.40))
+	draw_circle(Vector2.ZERO, 84.0, Color(0.34, 0.34, 0.52))
+	draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+	# vassoura nova flutuando ao lado do pedestal
+	_draw_vassoura(Vector2(368, 148 + sin(time * 2.1) * 5.0), 0.46, false,
+		sin(time * 1.8) * 0.06, 0.8)
+	# capa procedural atras (cor escolhida)
+	var capa_cor := _cor_pers("capa")
+	var capa_base := centro_p + Vector2(-30, -214)
+	var capa_pts := PackedVector2Array()
+	for k in 6:
+		var t_c := float(k) / 5.0
+		capa_pts.append(capa_base + Vector2(
+			-(20.0 + t_c * 88.0),
+			t_c * 172.0 + sin(time * 5.0 - t_c * 4.0) * (5.0 + t_c * 12.0)))
+	for k in range(5, -1, -1):
+		var t_c2 := float(k) / 5.0
+		capa_pts.append(capa_base + Vector2(
+			-(4.0 + t_c2 * 58.0),
+			t_c2 * 166.0 + 20.0 + sin(time * 5.0 - t_c2 * 4.0 + 0.8) * 9.0))
+	draw_colored_polygon(capa_pts, Color(capa_cor.r, capa_cor.g, capa_cor.b, 0.96))
+	# mago grande respirando e ciclando poses (sprite recolorido)
+	var respira_p: float = 1.0 + sin(time * 2.2) * 0.014
+	var pes_p := centro_p + Vector2(0, sin(time * 2.2) * 2.0)
+	var frames_p := ["mage_idle", "mage_run1", "mage_run2", "mage_jump",
+		"mage_shoot"]
+	var frame_p: String = frames_p[int(time * 1.3) % frames_p.size()]
+	draw_texture_rect(tex[frame_p],
+		Rect2(pes_p.x - 110, pes_p.y - 270 * respira_p, 220, 270 * respira_p),
+		false)
+	# previa honesta: o mesmo mago no tamanho real da fase
+	var mini_pes := Vector2(128, 512)
+	draw_rect(Rect2(58, 348, 140, 176), Color(0.03, 0.03, 0.10, 0.55))
+	draw_rect(Rect2(58, 348, 140, 176), Color(0.55, 0.50, 0.75), false, 1.5)
+	draw_texture_rect(tex[frame_p],
+		Rect2(mini_pes.x - 63, mini_pes.y - 154, 126, 154), false)
+	_draw_acessorio_mago(mini_pes, 1.0, 1)
+	_texto("na fase", Vector2(128 - _largura("na fase", 15) / 2.0, 518), 15,
+		COR_TEXTO_FRACO)
+	_draw_acessorio_mago(pes_p, 1.75 * respira_p, 1)
+	if fmod(time, 3.4) < 0.11: # piscar
+		draw_line(pes_p + Vector2(6, -220), pes_p + Vector2(26, -220),
+			Color(0.16, 0.1, 0.08), 5.0)
+	var mao_p := pes_p + Vector2(58, -154)
+	var ponta_p := mao_p + Vector2(58, -34)
+	draw_line(mao_p, ponta_p, Color(0.45, 0.30, 0.16), 9.0)
+	draw_line(mao_p, ponta_p, Color(0.65, 0.45, 0.25), 5.0)
+	var gema_p := _cor_pers("gema")
+	draw_circle(ponta_p, 22.0 + pulso_p * 6.0,
+		Color(gema_p.r, gema_p.g, gema_p.b, 0.28))
+	draw_circle(ponta_p, 11.0, gema_p)
+	draw_circle(ponta_p + Vector2(-3, -3), 4.0, Color.WHITE)
+	_faisca(ponta_p + Vector2(16, -18), 7.0 + pulso_p * 4.0,
+		Color(1.0, 0.92, 0.55, 0.9))
+	# placa com o nome sob a previa
+	var nome_p := _nome_mago()
+	var placa_p := Rect2(298 - maxf(110.0, _largura(nome_p, 27) / 2.0 + 34.0),
+		484, maxf(220.0, _largura(nome_p, 27) + 68.0), 38)
+	_draw_panel(placa_p)
+	_texto(nome_p, Vector2(298 - _largura(nome_p, 27) / 2.0, 511), 27,
+		Color(1.0, 0.92, 0.62))
+	var lum_capa: float = _cor_pers("capa").get_luminance()
+	var lum_chapeu: float = _cor_pers("chapeu").get_luminance()
+	if absf(lum_capa - lum_chapeu) < 0.07:
+		_texto("Dica: manto e chapéu parecidos somem um no outro.",
+			Vector2(78, 540), 15, Color(1.0, 0.82, 0.45))
+	_texto("O nome fica só neste aparelho.", Vector2(78, 562), 16,
+		COR_TEXTO_FRACO)
+	_texto("Setas mudam · Enter salva · Esc volta", Vector2(78, 586), 16,
+		COR_TEXTO_FRACO)
+	# ---- linhas de opcoes ----
+	for i in PERS_LINHAS.size():
+		var linha: String = PERS_LINHAS[i]
+		var r := _criar_linha_rect(i)
+		var foco: bool = i == criar_foco
+		_draw_panel(r, Color(0.16, 0.13, 0.36, 0.97) if foco
+			else Color(0.09, 0.08, 0.22, 0.95),
+			COR_OURO if foco else Color(0.55, 0.50, 0.75))
+		if foco:
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(r.position.x - 14, r.get_center().y - 8),
+				Vector2(r.position.x - 4, r.get_center().y),
+				Vector2(r.position.x - 14, r.get_center().y + 8)]), COR_OURO)
+		_texto(str(PERS_ROTULOS[linha]), r.position + Vector2(18, 26), 20,
+			COR_TEXTO)
+		if linha == "nome":
+			_button(Rect2(956, 96, 112, 46), "SORTEAR", 19)
+		elif linha == "acessorio":
+			var valor_a: String = PERS_ACESSORIOS[int(personagem["acessorio"])]
+			_texto("<", Vector2(648, r.get_center().y + 9), 28, COR_OURO)
+			_texto(valor_a, Vector2(858 - _largura(valor_a, 23) / 2.0,
+				r.get_center().y + 8), 23, Color(1.0, 0.92, 0.62))
+			_texto(">", Vector2(1040, r.get_center().y + 9), 28, COR_OURO)
+		else:
+			var lista: Array = PERS_CORES[linha]
+			var atual := int(personagem[linha])
+			_texto(str(lista[atual][0]), r.position + Vector2(18, 47), 15,
+				Color(1.0, 0.88, 0.50))
+			for k in lista.size():
+				var centro_s := Vector2(684 + k * 48, r.get_center().y)
+				draw_circle(centro_s, 19.0, Color(0.05, 0.04, 0.10))
+				draw_circle(centro_s, 16.5, lista[k][1])
+				draw_circle(centro_s + Vector2(-5, -6), 5.0,
+					Color(1, 1, 1, 0.35))
+				if k == atual:
+					draw_arc(centro_s, 22.5, 0, TAU, 36, COR_OURO, 3.5)
+					_faisca(centro_s + Vector2(15, -15), 6.0,
+						Color(1.0, 0.92, 0.55))
+	_button(_criar_btn_rect(0), "ALEATÓRIO", 19)
+	_button(_criar_btn_rect(1), "CLÁSSICO", 19)
+	_button(_criar_btn_rect(2), "SALVAR", 23)
+	_button(_criar_btn_rect(3), "VOLTAR", 21)
+
 func _draw_elementos_fase(topo: Color, corpo: Color) -> void:
 	# zonas do elemento, placas, fogueira do respiro, grade do segredo,
 	# alavanca e portal - tudo desenhado em codigo
@@ -2872,7 +3554,23 @@ func _draw_world() -> void:
 		var bob := sin(time * 4.0) * 6.0
 		var pos: Vector2 = pk["pos"] + Vector2(0, bob)
 		if pk["tipo"] == "vassoura":
-			_sprite("broom", pos + Vector2(0, 24), 130, 50)
+			# vassoura nova flutuando: halo pulsante, balanco e faiscas
+			var centro_v := pos - Vector2(camera_x, 6)
+			var pulso_v: float = 0.5 + 0.5 * sin(time * 4.2)
+			draw_circle(centro_v, 62.0 + pulso_v * 10.0,
+				Color(1.0, 0.82, 0.30, 0.10 + pulso_v * 0.08))
+			draw_arc(centro_v, 70.0 + pulso_v * 8.0, time * 1.6,
+				time * 1.6 + TAU * 0.72, 36, Color(1.0, 0.85, 0.40, 0.75), 3.0)
+			_draw_vassoura(centro_v, 0.82, false,
+				sin(time * 2.1) * 0.07, 0.8)
+			for k in 4:
+				var ang_f: float = time * 2.4 + k * TAU / 4.0
+				_faisca(centro_v + Vector2(cos(ang_f) * 84.0,
+					sin(ang_f) * 34.0), 5.0 + 3.0 * absf(sin(time * 5.0 + k)),
+					Color(1.0, 0.90, 0.50, 0.9))
+			var rotulo := "VASSOURA"
+			_texto(rotulo, Vector2(centro_v.x - _largura(rotulo, 17) / 2.0,
+				centro_v.y + 58), 17, Color(1.0, 0.88, 0.45))
 		else:
 			var c: Color = Color(0.45, 1, 0.55) if pk["tipo"] == "vida" else Color(1, 0.85, 0.3)
 			draw_circle(pos - Vector2(camera_x, 0), 17, c)
@@ -3034,8 +3732,12 @@ func _draw_world() -> void:
 	var blink := p_invuln > 0.0 and int(time * 16.0) % 2 == 0
 	if not blink:
 		var frame := "mage_idle"
+		# voando: mago sobe um pouco e senta no assento da vassoura
+		var pp := p_pos + (Vector2(0, -18) if flying > 0.0 else Vector2.ZERO)
 		if flying > 0.0:
-			_sprite("broom", p_pos + Vector2(0, 6), 168, 65, p_facing < 0)
+			var vel_bal: float = 0.7 + clampf(p_vel.length() / 420.0, 0.0, 1.1)
+			_draw_vassoura(p_pos - Vector2(camera_x - p_facing * 6.0, 44),
+				1.06, p_facing < 0, vassoura_inclina, vel_bal)
 			frame = "mage_shoot"
 		elif not p_ground:
 			frame = "mage_jump"
@@ -3046,8 +3748,9 @@ func _draw_world() -> void:
 		var h: float = 116.0 if p_crouch else 154.0
 		var respira: float = 1.0 + sin(time * 2.2) * 0.012 if p_ground and abs(p_vel.x) < 20.0 else 1.0
 		var inclina: float = clampf(p_vel.x / 340.0, -1.0, 1.0) * 0.07 if p_ground else clampf(p_vel.y / 1400.0, -0.08, 0.1) * p_facing
-		# capa ondulando atras (procedural: vento + velocidade)
-		var capa_base := p_pos - Vector2(camera_x - p_facing * 20.0, h * 0.78)
+		# capa ondulando atras (procedural: vento + velocidade, cor do
+		# personagem criado)
+		var capa_base := pp - Vector2(camera_x - p_facing * 20.0, h * 0.78)
 		var capa_pts := PackedVector2Array()
 		for k in 5:
 			var t_c := float(k) / 4.0
@@ -3059,9 +3762,18 @@ func _draw_world() -> void:
 			capa_pts.append(capa_base + Vector2(
 				-p_facing * (2.0 + t_c2 * (30.0 + absf(p_vel.x) * 0.06)),
 				t_c2 * h * 0.58 + 14.0 + sin(time * 7.0 - t_c2 * 4.0 + 0.8) * 7.0))
-		draw_colored_polygon(capa_pts, Color(0.55, 0.14, 0.22, 0.95))
-		_sprite_contorno(frame, p_pos, 132, h, p_facing < 0, Color.WHITE,
-			1.0 + 0.26 * p_squash, (1.0 - 0.26 * p_squash) * respira, inclina)
+		var capa_jogo := _cor_pers("capa").darkened(0.08)
+		draw_colored_polygon(capa_pts,
+			Color(capa_jogo.r, capa_jogo.g, capa_jogo.b, 0.95))
+		# rim light frio atras: separa o mago de fundo escuro (estudo)
+		_sprite(frame, pp + Vector2(-p_facing * 3.0, -3.0), 132, h,
+			p_facing < 0, Color(0.62, 0.80, 1.0, 0.38),
+			1.0 + 0.26 * p_squash, (1.0 - 0.26 * p_squash) * respira,
+			vassoura_inclina * 0.55 if flying > 0.0 else inclina)
+		_sprite_contorno(frame, pp, 132, h, p_facing < 0, Color.WHITE,
+			1.0 + 0.26 * p_squash, (1.0 - 0.26 * p_squash) * respira,
+			vassoura_inclina * 0.55 if flying > 0.0 else inclina)
+		_draw_acessorio_mago(pp - Vector2(camera_x, 0), h / 154.0, p_facing)
 		# varinha apontando para a mira (corpo acompanha o cursor/joystick)
 		var mira_dir := Vector2(p_facing, 0)
 		if state == "play":
@@ -3072,17 +3784,17 @@ func _draw_world() -> void:
 				var dm: Vector2 = (get_global_mouse_position() + Vector2(camera_x, 0)) - om
 				if dm.length() > 8.0:
 					mira_dir = dm.normalized()
-		var mao := p_pos - Vector2(camera_x - p_facing * 34.0, 88)
+		var mao := pp - Vector2(camera_x - p_facing * 34.0, 88)
 		var ponta_v := mao + mira_dir * 46.0
 		draw_line(mao, ponta_v, Color(0.45, 0.3, 0.16), 6.0)
 		draw_line(mao, ponta_v, Color(0.65, 0.45, 0.25), 3.0)
 		# piscar: palpebra rapida a cada ~3,4s (idle com vida)
 		if fmod(time, 3.4) < 0.11 and p_ground and absf(p_vel.x) < 30.0:
-			var olho_p := p_pos - Vector2(camera_x - p_facing * 9.0, 126)
+			var olho_p := pp - Vector2(camera_x - p_facing * 9.0, 126)
 			draw_line(olho_p + Vector2(-7, 0), olho_p + Vector2(7, 0),
 				Color(0.16, 0.1, 0.08), 4.0)
-		# gema da varinha = HUD no corpo: cor do poder, cinza em recarga,
-		# dourado pulsante com a NOVA cheia
+		# gema da varinha: nucleo na cor do personagem, halo na cor do
+		# poder (cinza em recarga, dourado pulsante com a NOVA cheia)
 		var gema: Vector2 = ponta_v
 		var gcor: Color = Powers.LIST[power_idx]["cor"]
 		if special_meter >= 100.0:
@@ -3090,7 +3802,8 @@ func _draw_world() -> void:
 		elif p_shoot_cd > 0.03:
 			gcor = Color(0.45, 0.48, 0.58)
 		draw_circle(gema, 13, Color(gcor.r, gcor.g, gcor.b, 0.30))
-		draw_circle(gema, 6.5, gcor)
+		draw_circle(gema, 6.5, _cor_pers("gema") if p_shoot_cd <= 0.03
+			else Color(0.45, 0.48, 0.58))
 		draw_circle(gema, 2.5, Color.WHITE)
 	for b in beams:
 		draw_line(b["a"] - Vector2(camera_x, 0), b["b"] - Vector2(camera_x, 0),
@@ -3305,8 +4018,22 @@ func _draw_hud() -> void:
 		COR_OURO if special_meter >= 100.0 else COR_TEXTO_FRACO)
 	_texto("Fase " + str(mission_idx + 1) + "/76 · " + str(fase_atual()["nome"]), Vector2(16, 132), 17,
 		Color(0.85, 0.9, 1, 0.8))
+	if bool(personagem["criado"]):
+		_texto("★ " + _nome_mago(), Vector2(16, 158), 18,
+			Color(1.0, 0.90, 0.55))
 	if flying > 0.0:
-		_texto("Vassoura: " + str(int(ceil(flying))) + "s", Vector2(16, 158), 18,
+		# tempo de voo: mini vassoura nova + barra que esvazia
+		var placa_v := Rect2(12, 168, 208, 38)
+		_draw_panel(placa_v)
+		_draw_vassoura(Vector2(58, 187), 0.30, false,
+			sin(time * 3.0) * 0.06, 1.0)
+		var frac_v: float = clampf(flying / 14.0, 0.0, 1.0)
+		draw_rect(Rect2(98, 180, 78, 13), Color(0.05, 0.05, 0.1, 0.9))
+		draw_rect(Rect2(98, 180, 78 * frac_v, 13),
+			COR_PERIGO if flying < 3.0 and int(time * 6.0) % 2 == 0
+			else Color(1.0, 0.82, 0.30))
+		draw_rect(Rect2(98, 180, 78, 13), Color(0.72, 0.62, 0.35), false, 1.5)
+		_texto(str(int(ceil(flying))) + "s", Vector2(182, 193), 18,
 			Color(1, 0.88, 0.4))
 	# canto oposto: pontos/tempo/cristais compactos, pulsam ao coletar
 	var placa := Rect2(VIEW_W - 274, 12, 196, 64)
@@ -3481,6 +4208,9 @@ func _draw_win() -> void:
 	_panel()
 	_draw_panel(Rect2(226, 66, 700, 516))
 	_center_text("FASE " + str(mission_idx + 1) + " COMPLETA!", 50, COR_OURO, -202)
+	if bool(personagem["criado"]):
+		_center_text("Parabéns, " + _nome_mago() + "!", 26,
+			Color(1.0, 0.90, 0.60), -166)
 	for st in 3:
 		_draw_star(Vector2(VIEW_W / 2.0 - 70 + st * 70, 192), 30.0, st < win_stars)
 	# checklist das estrelas: o que conseguiu e o que faltou (o "quase" visivel)
@@ -3610,12 +4340,15 @@ func _draw_upgrade_icon(id: String, c: Vector2, tam: float) -> void:
 
 
 func _draw_title() -> void:
+	# silhuetas de magos na vassoura nova cruzando o ceu
+	_vass_silhueta = true
 	for k in 3:
-		var x := fmod(time * (55.0 + k * 18.0) + k * 420.0, VIEW_W + 260.0) - 130.0
-		var y := 105.0 + k * 44.0 + sin(time * 2.0 + k) * 9.0
-		draw_texture_rect(tex["broom"], Rect2(x, y, 96, 37), false, Color(0.05, 0.04, 0.12, 0.92))
-		draw_texture_rect(tex["mage_idle"], Rect2(x + 22, y - 52, 52, 60), false,
-			Color(0.05, 0.04, 0.12, 0.92))
+		var x := fmod(time * (55.0 + k * 18.0) + k * 420.0, VIEW_W + 320.0) - 160.0
+		var y := 66.0 + k * 34.0 + sin(time * 2.0 + k) * 8.0
+		_draw_vassoura(Vector2(x, y), 0.46, false, sin(time * 1.7 + k) * 0.05, 1.0)
+		draw_texture_rect(tex_mago_tex_original["mage_idle"],
+			Rect2(x - 29, y - 58, 62, 72), false, Color(0.05, 0.04, 0.12, 0.92))
+	_vass_silhueta = false
 	for k in 26:
 		var x := fmod(k * 173.0 + time * 24.0, VIEW_W)
 		var y := fmod(k * 97.0 - time * 17.0, VIEW_H)
@@ -3631,20 +4364,24 @@ func _draw_title() -> void:
 	draw_string(font, tp, titulo, HORIZONTAL_ALIGNMENT_LEFT, -1, 98,
 		Color(1, 0.86, 0.38, 0.92 + 0.08 * sin(time * 2.4)))
 	_center_text("- A GUERRA DOS MAGOS -", 34, Color(0.92, 0.9, 1), -70)
-	if unlocked > 0 or total_crystals > 0:
+	if unlocked > 0 or total_crystals > 0 or bool(personagem["criado"]):
 		var total_stars := 0
 		for st in stars:
 			total_stars += int(st)
-		var prog := "Progresso: " + str(unlocked + 1) + "/76 fases liberadas - " \
+		var prog := (_nome_mago() + " · " if bool(personagem["criado"]) else "") \
+			+ str(unlocked + 1) + "/76 fases - " \
 			+ str(total_stars) + "/228 estrelas - " + str(total_crystals) + " cristais"
 		var pw2: float = _largura(prog, 22) + 48.0
 		_draw_panel(Rect2((VIEW_W - pw2) / 2.0, VIEW_H / 2.0 - 56, pw2, 40))
 		_texto(prog, Vector2((VIEW_W - _largura(prog, 22)) / 2.0, VIEW_H / 2.0 - 29),
 			22, Color(0.8, 0.95, 1))
-	_button(_title_btn_rect(0), "JOGAR", 32)
-	_button(_title_btn_rect(1), "COMO JOGAR", 28)
-	_button(_title_btn_rect(2), "OPÇÕES", 28)
-	_button(_title_btn_rect(3), "COLEÇÃO", 28)
+	_button(_title_btn_rect(0), "JOGAR", 30, title_foco == 0)
+	_button(_title_btn_rect(1),
+		"MEU PERSONAGEM" if bool(personagem["criado"]) else "CRIAR PERSONAGEM",
+		25, title_foco == 1)
+	_button(_title_btn_rect(2), "COMO JOGAR", 26, title_foco == 2)
+	_button(_title_btn_rect(3), "OPÇÕES", 26, title_foco == 3)
+	_button(_title_btn_rect(4), "COLEÇÃO", 26, title_foco == 4)
 	_texto(VERSAO + " - Godot", Vector2(18, VIEW_H - 16), 18, COR_TEXTO_FRACO)
 	var frase := "A magia nunca se apaga..."
 	_texto(frase, Vector2(VIEW_W - _largura(frase, 18) - 18, VIEW_H - 16), 18, COR_TEXTO_FRACO)
@@ -3667,10 +4404,11 @@ func _draw_title() -> void:
 			"chefão de escudo) barra de frente: BLOQUEIO! Acerte por trás,",
 			"por cima, com explosão/granada/NOVA ou na janela ABERTO!",
 			"Chefão com aviso vermelho vai bater: desvie e aproveite o ABERTO!",
+			"Crie seu mago em CRIAR PERSONAGEM: nome, cores e acessório!",
 			"",
 			"Toque ou clique para fechar",
 		]
 		for i in linhas.size():
-			_center_text(linhas[i], 23, COR_TEXTO, -186 + i * 33)
+			_center_text(linhas[i], 22, COR_TEXTO, -198 + i * 29)
 	if msg_t > 0.0:
 		_center_text(msg, 24, Color(1, 0.92, 0.6), 196)

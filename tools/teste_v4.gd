@@ -596,6 +596,85 @@ func _rodar() -> void:
 		and g.som.has_method("definir_volume_efeitos"),
 		"API de som: mundo/intensidade/volumes")
 
+	# ---------- vassoura voadora (v4.2) ----------
+	var pers_salvo: Dictionary = g.personagem.duplicate()
+	g.touch_mode = false
+	g.unlocked = 75
+	g.som_mundo_atual = 0
+	g.start_game(0)
+	g.enemies.clear()
+	var pos_vassoura := Vector2.ZERO
+	for pk in g.pickups:
+		if pk["tipo"] == "vassoura":
+			pos_vassoura = pk["pos"]
+	ok(pos_vassoura != Vector2.ZERO, "vassoura existe como item na fase")
+	g.p_pos = pos_vassoura + Vector2(0, 55)
+	g._update_pickups()
+	ok(g.flying == 14.0, "pegar a vassoura da 14s de voo")
+	var voo_antes: float = g.flying
+	for k in 30:
+		g._update_player(1.0 / 60.0)
+	ok(g.flying < voo_antes and g.flying > 13.0,
+		"tempo de voo diminui voando")
+	g.flying = 0.01
+	g._update_player(1.0 / 60.0)
+	ok(g.flying == 0.0, "voo acaba e devolve o controle (queda normal)")
+
+	# ---------- criar personagem (v4.2) ----------
+	g.personagem = {"nome": "Teste", "capa": 2, "chapeu": 5, "pele": 5,
+		"cabelo": 6, "gema": 3, "acessorio": 2, "criado": true}
+	g._aplicar_personagem()
+	var img_orig: Image = g.tex_mago_original["mage_idle"]
+	var img_nova: Image = g.tex["mage_idle"].get_image()
+	var cor_capa_ok := false
+	var contorno_ok := true
+	for yy in img_orig.get_height():
+		for xx in img_orig.get_width():
+			var po := img_orig.get_pixel(xx, yy)
+			if po.to_rgba32() == Color8(0x80, 0x1c, 0x34).to_rgba32():
+				var pn := img_nova.get_pixel(xx, yy)
+				var esp: Color = g._cor_pers("capa")
+				if absf(pn.r - esp.r) < 0.02 and absf(pn.g - esp.g) < 0.02 \
+						and absf(pn.b - esp.b) < 0.02:
+					cor_capa_ok = true
+			if po.to_rgba32() == Color8(0x18, 0x10, 0x26).to_rgba32():
+				if img_nova.get_pixel(xx, yy).to_rgba32() != po.to_rgba32():
+					contorno_ok = false
+	ok(cor_capa_ok, "recolorizacao troca a cor do manto no sprite")
+	ok(contorno_ok, "contorno escuro do mago nunca e recolorido")
+	g._save()
+	g.personagem = {"nome": "", "capa": 0, "chapeu": 0, "pele": 0,
+		"cabelo": 0, "gema": 0, "acessorio": 0, "criado": false}
+	g._load_save()
+	ok(str(g.personagem["nome"]) == "Teste" and bool(g.personagem["criado"])
+		and int(g.personagem["capa"]) == 2
+		and int(g.personagem["acessorio"]) == 2,
+		"personagem salva e rele do save")
+	# editar: abrir, mudar, voltar sem salvar restaura; salvar persiste
+	g._abrir_criar()
+	g._mudar_pers("capa", 1)
+	g._fechar_criar(false)
+	ok(int(g.personagem["capa"]) == 2, "voltar sem salvar desfaz a edicao")
+	g._abrir_criar()
+	g._mudar_pers("chapeu", 1)
+	g._fechar_criar(true)
+	ok(int(g.personagem["chapeu"]) == 6, "salvar persiste a edicao")
+	# jogar uma fase com o personagem
+	g.start_game(0)
+	ok(g.state == "play" and g._nome_mago() == "Teste",
+		"joga fase com o personagem criado")
+	# save antigo sem personagem continua valido
+	var cfg_velho := ConfigFile.new()
+	cfg_velho.set_value("progresso", "fases_unlocked", 3)
+	cfg_velho.save(g.SAVE_PATH)
+	g.personagem = {"nome": "", "capa": 0, "chapeu": 0, "pele": 0,
+		"cabelo": 0, "gema": 0, "acessorio": 0, "criado": false}
+	g._load_save()
+	ok(not bool(g.personagem["criado"]) and g.unlocked == 3,
+		"save antigo sem personagem carrega com visual padrao")
+	g.personagem = pers_salvo
+	g._aplicar_personagem()
+
 	# restaura o progresso real
 	g.unlocked = salvo["unlocked"]
 	g.stars = salvo["stars"]

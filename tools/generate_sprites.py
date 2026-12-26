@@ -157,7 +157,9 @@ def knight():
     return im
 save(knight(), os.path.join(SP,"knight.png"))
 
-# ---------- VASSOURA ----------
+# ---------- VASSOURA (legado) ----------
+# Desde a v4.2.0 a vassoura e desenhada em codigo (_draw_vassoura em
+# scripts/main.gd); este sprite simples nao e mais usado pelo jogo.
 def broom():
     im=canvas(52,20); d=ImageDraw.Draw(im)
     for i in range(30): R(d,18+i,9-(i//10),2,2,(128,86,44,255))
