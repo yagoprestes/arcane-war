@@ -263,3 +263,5 @@ fantasmas**; gelo só deixa lento (não congela fantasma).
   trocar pelos seus desenhos mantendo os nomes dos arquivos.
 - O save fica no navegador/aparelho onde você jogou (PC e celular têm
   progressos separados).
+
+<!-- republicacao v4.0.0 -->
