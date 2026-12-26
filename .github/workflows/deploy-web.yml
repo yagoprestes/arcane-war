@@ -38,8 +38,14 @@ jobs:
           mkdir -p build/web
           ./Godot_v4.8-stable_linux.x86_64 --headless --import . || true
           ./Godot_v4.8-stable_linux.x86_64 --headless --export-release "Web" build/web/index.html
+          # versao de celular em link separado: mesma exportacao em /mobile/
+          # (o jogo detecta a URL e liga os controles de toque)
+          mkdir -p build/web/mobile
+          for f in build/web/*; do
+            if [ -f "$f" ]; then cp "$f" build/web/mobile/; fi
+          done
           touch build/web/.nojekyll
-          ls -lh build/web
+          ls -lh build/web build/web/mobile
 
       - name: Configurar GitHub Pages
         uses: actions/configure-pages@v5
