@@ -1,0 +1,27 @@
+; Engine configuration file.
+; Arcane War - A Guerra dos Magos (Godot 4.x)
+; Abra esta pasta no Godot 4 e aperte Play (F5).
+
+config_version=5
+
+[application]
+
+config/name="Arcane War - A Guerra dos Magos"
+config/description="Run-and-gun 2D pixel art: mago de combate contra a Ordem do Eclipse."
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.2", "GL Compatibility")
+config/icon="res://icon.svg"
+
+[display]
+
+window/size/viewport_width=1152
+window/size/viewport_height=648
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/canvas_textures/default_texture_filter=0
+environment/defaults/default_clear_color=Color(0.05, 0.06, 0.16, 1)
