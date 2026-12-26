@@ -1,11 +1,13 @@
 # Arcane War – A Guerra dos Magos (Godot 4)
 
 Jogo 2D de ação e plataforma em pixel art, com clima gótico de castelo.
-Você é um jovem mago de combate contra a Ordem do Eclipse. São **6 missões**
-com chefão no final, em **progressão**: só a Missão 1 começa liberada e
-vencer uma missão desbloqueia a próxima, um **poder novo** e uma
-**melhoria** para escolher. O progresso (missões, estrelas, recordes,
-melhorias, cristais) fica **salvo** entre sessões.
+Você é um jovem mago de combate contra a Ordem do Eclipse. São **76 fases**
+em **6 mundos**, cada fase com um **chefe diferente** no final, em
+**progressão**: só a Fase 1 começa liberada e vencer uma fase desbloqueia a
+próxima; vencer o chefe-marco de cada mundo libera um **poder novo** e uma
+**melhoria** para escolher. O progresso (fases, estrelas, recordes,
+melhorias, cristais, segredos, desafios e opções) fica **salvo** entre
+sessões — e save da v2/v3 migra sem perder nada.
 
 ## Jogue direto no navegador (sem baixar nada)
 
@@ -23,21 +25,71 @@ Cada alteração enviada para a branch `main` republica os links sozinha
 Os cenários são os da **imagem de referência que você enviou**, recortados
 um a um (rótulos removidos) em `assets/backgrounds/`:
 
-| Missão | Cenário | Arquivo | Chefão | Poder que libera ao vencer |
+| Mundo | Fases | Cenário | Chefe-marco (última fase) | Poder que libera ao vencer o marco |
 |---|---|---|---|---|
-| 1 | Floresta dos Sussurros | `floresta.png` | Aranha Demoníaca | Raio |
-| 2 | Vila de Eldoria | `vila.png` | Cavaleiro das Trevas | Gelo |
-| 3 | Academia Arcana | `academia.png` | Guardião da Academia | Explosão |
-| 4 | Ruínas Antigas | `ruinas.png` | Feiticeiro das Trevas | Granada |
-| 5 | Montanhas de Drakmor | `montanhas.png` | Serpente do Gelo | NOVA |
-| Final | Fortaleza do Eclipse | `fortaleza.png` | Nyxaroth | — |
+| 1 | 1–12 | Floresta dos Sussurros (`floresta.png`) | Aranha Demoníaca | Raio |
+| 2 | 13–24 | Vila de Eldoria (`vila.png`) | Cavaleiro das Trevas | Gelo |
+| 3 | 25–37 | Academia Arcana (`academia.png`) | Guardião da Academia | Explosão |
+| 4 | 38–50 | Ruínas Antigas (`ruinas.png`) | Feiticeiro das Trevas | Granada |
+| 5 | 51–63 | Montanhas de Drakmor (`montanhas.png`) | Serpente do Gelo | NOVA |
+| 6 | 64–76 | Fortaleza do Eclipse (`fortaleza.png`) | Nyxaroth | Modo Eclipse (NG+) |
 
 Varinha, Fogo e Luz já começam liberados (a Luz é essencial desde a
-Missão 1). Na tela de seleção, missão com **cadeado** abre vencendo a
-anterior; as **estrelas** (1 a 3 por missão: vencer, vencer rápido e
-coletar bem) e o **recorde** de pontos ficam salvos — motivo pra rejogar.
+Fase 1). Na seleção (paginada por mundo), fase com **cadeado** abre vencendo
+a anterior; **estrelas** (1 a 3 por fase), **recordes** de pontos e tempo,
+**desafio opcional** e **segredo** de cada fase ficam salvos — motivo pra
+rejogar. A lista completa dos 76 chefes vive em `scripts/level_data.gd`.
 
-## O que tem de novo (v3.0.0) — interface primeiro
+## O que tem de novo (v4.0.0) — 76 fases, 76 chefes
+
+Você pediu *"mais 70 fases bem feitas com chefes diferentes"* e *"dá o teu
+máximo"*. A v4 entrega **76 fases** (as 6 missões viraram os marcos dos 6
+mundos, com 70 fases novas entre elas), cada uma com chefe de nome, visual
+e padrão de ataque próprios.
+
+**Como as 70 foram construídas (honestidade):** geração **curada e
+determinística**, não sorteio preguiçoso nem 70 desenhos 100% à mão. São
+**10 templates de fase desenhados à mão** (clássica, escadaria, buracos,
+torres, vale, zigzag, ponte longa, arena aberta, subida, fortaleza longa)
+em rotação que nunca repete vizinho, combinados com parâmetros por fase:
+elemento do mundo, tinta do fundo, clima (chuva/neve/folhas/brasas/
+estrelas/névoa), horário, mistura de inimigos e dificuldade crescente.
+Semente fixa por fase: todo jogador joga a mesma fase, e o teste automático
+percorre **as 76 uma a uma** (buracos puláveis, chefe, vitória, desbloqueio).
+O limite real sem arte nova: fases do mesmo template compartilham o esqueleto
+(mitigado por cenário/tinta/clima/elemento/inimigos/chefe) e os chefes reusam
+os 6 sprites com tinta + acessório desenhado em código (chifres, coroa, asas,
+aura, cristais, armadura, olhos, cauda) — são 76 combinações distintas.
+
+- **Cada mundo tem elemento próprio**: teia que desacelera (Floresta),
+  telhados (Vila), runa trampolim (Academia), espinhos (Ruínas),
+  gelo/vento (Montanhas), lava (Fortaleza).
+- **Segredo de verdade**: visível desde o início atrás de uma grade, alavanca
+  depois do meio da fase, portal de retorno — registrado na Coleção.
+- **Respiro pré-chefão** com fogueira, cura e checkpoint; **placa sala-aula**
+  ensinando o poder novo e o elemento de cada mundo.
+- **Ondas roteirizadas** por posição (sem trava de matar todos), inimigos com
+  comportamento próprio: aranha prepara e salta, morcego mergulha, fantasma
+  some e reaparece a distância justa, cavaleiro bloqueia (**BLOQUEIO**) e
+  investe.
+- **Chefes com repertório de 8 movimentos** (salto mirado, investida, cuspe,
+  reforços limitados, teleporte, onda no chão, chuva de projéteis, rajada),
+  padrão cíclico próprio de 3–4 por chefe, telegrafo justo, janela **ABERTO!**
+  (dano x1,5) e fúria que acelera sem trocar o padrão.
+- **Som em camadas por mundo e intensidade**: 6 temas musicais (um por mundo)
+  × exploração/combate/chefão com crossfade, 55 efeitos procedurais, jingles
+  de vitória/derrota/chefe derrotado — tudo em código, sem arquivo de áudio.
+- **Opções e acessibilidade**: tamanho de interface, contraste alto, reduzir
+  shake/flash, personalização do toque (opacidade, tamanho, lados
+  invertidos), volumes de música/efeitos — tudo salvo.
+- **Coleção**: estrelas (228 no total), segredos, desafios, cristais,
+  progresso por mundo, poderes e melhorias numa tela só.
+- **Modo Eclipse (NG+)**: ao vencer a Fase 76, rejogue com inimigos mais
+  fortes e pontos em dobro.
+- **Animação procedural**: capa ondulando, varinha mirando, piscar,
+  afterimage, chefes com pose por estado (telegrafo/ataque/ABERTO/fúria).
+
+## O que tinha na v3.0.0 — interface primeiro
 
 Você testou a v2 e disse que *"o jogo agora é mais questão de interface"*.
 A gente estudou jogos famosos de pixel art (interface/HUD, legibilidade,
@@ -154,11 +206,11 @@ fantasmas**; gelo só deixa lento (não congela fantasma).
 1. **Varinha** – tiro rápido, munição infinita (desde o início)
 2. **Fogo** – dano alto (desde o início)
 3. **Luz** – feixe dourado que **espanta aranhas e fantasmas** (desde o início)
-4. **Raio** – rápido e atravessa inimigos (vença a Missão 1)
-5. **Gelo** – deixa o inimigo lento (vença a Missão 2)
-6. **Explosão** – dano em área (vença a Missão 3)
-7. **Granada** – arco com explosão grande (vença a Missão 4)
-8. **NOVA** – golpe especial que limpa a tela (vença a Missão 5;
+4. **Raio** – rápido e atravessa inimigos (vença o marco do Mundo 1)
+5. **Gelo** – deixa o inimigo lento (vença o marco do Mundo 2)
+6. **Explosão** – dano em área (vença o marco do Mundo 3)
+7. **Granada** – arco com explosão grande (vença o marco do Mundo 4)
+8. **NOVA** – golpe especial que limpa a tela (vença o marco do Mundo 5;
    medidor enche com acertos, mortes e cristais)
 
 ## Como abrir no Godot (para desenvolver)
@@ -177,14 +229,16 @@ fantasmas**; gelo só deixa lento (não congela fantasma).
   durações para trocar os sons; a trilha é um arpejo original.
 - `scripts/powers.gd` – a barrinha de poderes (nome, cor, dano, munição
   e em qual missão cada um desbloqueia).
-- `scripts/level_data.gd` – as 6 missões: nome, cenário (`fundo`),
-  chefão, vida, mistura/ritmo de inimigos, cor do chão, altura das
-  plataformas, posição do segredo e tempo para a estrela de velocidade.
+- `scripts/level_data.gd` – os 6 mundos e as 76 fases: templates de desenho,
+  parâmetros por fase, os 76 chefes (nome, sprite, tinta, acessório, padrão
+  de ataques) e a documentação da geração curada no cabeçalho do arquivo.
 - `assets/sprites/` e `assets/backgrounds/` – os PNGs pixel art.
 - `tools/generate_sprites.py` – o script que desenha os sprites.
-- `tools/teste_v3.gd` – teste headless da v3 (35 verificações: bloqueio,
-  tiro/combo/cristal, chefão, vitória, cartas, save, 6 missões, touch).
-- `tools/capturas_v3.gd` – gera capturas reais de cada tela para conferir.
+- `tools/teste_v4.gd` – teste headless da v4 (60 verificações, incluindo as
+  **76 fases uma a uma**: travessia, chefe, vitória, desbloqueio, save
+  antigo/novo, opções e touch). `tools/teste_v3.gd` é o da v3.
+- `tools/capturas_v4.gd` – capturas reais das telas e de cada mundo para
+  conferir (a v3 é `tools/capturas_v3.gd`).
 - `docs/ESTUDO-PIXEL-ART.md` – o estudo de pixel art que guiou a v3.
 
 ## Física
@@ -199,10 +253,10 @@ fantasmas**; gelo só deixa lento (não congela fantasma).
 
 ## Limitações honestas desta versão
 
-- As missões variam cenário, inimigos, ritmo, plataformas, segredo e
-  chefão, mas ainda compartilham a estrutura geral de fase (chão, pontes
-  e arena). Desenho de fase totalmente próprio por missão é o próximo passo
-  (ver [docs/ESTUDO-PIXEL-ART.md](docs/ESTUDO-PIXEL-ART.md), seção 7).
+- As 76 fases nascem de 10 templates desenhados à mão + curadoria por fase
+  (ver v4 acima): fases do mesmo template compartilham o esqueleto. Desenho
+  100% único por fase e sprites novos por chefe exigem arte nova — é o
+  limite real do que dá para fazer só em código.
 - Os cenários são recortes da imagem de referência (parallax simples,
   sem camadas separadas; pode ter uma emendinha no canto superior esquerdo).
 - Os sprites são pixel art desenhada por código: originais, mas você pode

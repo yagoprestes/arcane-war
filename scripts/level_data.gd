@@ -1,60 +1,386 @@
 extends RefCounted
-## Missoes do Arcane War. Os 6 cenarios vieram da imagem de referencia do
-## Hiago (recortada em assets/backgrounds/). A progressao e linear: so a
-## Missão 1 comeca liberada e vencer uma missao desbloqueia a proxima
-## (o progresso fica salvo; ver scripts/main.gd). Cada missao muda cenario,
-## mistura/ritmo de inimigos, cores do solo, altura das plataformas,
-## posicao do segredo e o chefao (nome, sprite proprio e vida).
-## Para trocar o cenario de uma missao, mude o campo "fundo" para o nome do
-## PNG em assets/backgrounds/ (sem a extensao .png). "boss_sprite" e o nome
-## do PNG do chefao em assets/sprites/ (sem .png). "solo_topo", "solo_corpo"
-## e "solo_linha" sao as cores do chao/plataformas, combinando com o cenario.
-## "segredo" = posicao do cristal grande escondido (fora do caminho).
-## "plat_dy" = deslocamento vertical das 8 plataformas altas da fase.
-## "tempo_par" = segundos para a estrela de velocidade.
+## Dados das fases do Arcane War (v4): 76 fases em 6 mundos.
+##
+## COMO A GERACAO CURADA FUNCIONA (deterministica, igual para todo jogador):
+## - 10 TEMPLATES de desenho feitos a mao (TEMPLATES abaixo): cada um define
+##   comprimento, segmentos de chao/buracos, plataformas (alturas), pontos de
+##   inimigos, ondas roteirizadas por gatilho de posicao, segredo, alavanca,
+##   checkpoints e arena do chefao. Nenhum buraco passa de 165px sem ponte
+##   (pulo alcanca ~330px com folga) e nenhum degrau de plataforma passa de
+##   150px de subida (pulo sobe ~230px): o teste valida fase a fase.
+## - Cada fase combina: template (rotacao que nunca repete vizinho) +
+##   parametros do mundo (cenario do Hiago, cores do solo, elemento) +
+##   variacao em codigo (tinta do fundo, clima, horario) + mistura de
+##   inimigos rodada + escala de vida/velocidade crescente e justa +
+##   chefe proprio (nome da lista do mundo, sprite existente com tinta,
+##   acessorio desenhado em codigo, escala e padrao de ataques composto do
+##   repertorio). Semente fixa por fase so embaralha cristais decorativos.
+## - A ULTIMA fase de cada mundo e a fase-marco: as 6 missoes originais,
+##   com seus chefes principais (Aranha Demoníaca ... Nyxaroth) e o poder
+##   que cada uma libera ao vencer (ver powers.gd, campo "desbloqueio" =
+##   indice do mundo/marco).
+## - Segredo: cristal grande visivel desde o inicio atras de uma grade no
+##   comeco da fase; a alavanca fica depois do meio da fase e abre a grade
+##   (um portal de retorno aparece junto da alavanca). Registrado no save.
+## - Respiro pre-chefao: checkpoint com fogueira + cura antes da arena,
+##   sem inimigos nem ondas na zona.
+##
+## Para trocar o cenario de um mundo, mude "fundo" em MUNDOS (nome do PNG
+## em assets/backgrounds/, sem .png). "boss_sprite" idem em assets/sprites/.
 
+const TOTAL_FASES := 76
+
+# Os 6 mundos = os 6 cenarios da imagem do Hiago. "fases" = quantas fases o
+# mundo tem (12+12+13+13+13+13 = 76). "elemento" = mecanica do mundo:
+# teia (floresta desacelera), telhado (vila, plataformas), runa (academia,
+# trampolim arcano), espinhos (ruinas), gelo (montanhas, escorrega+vento),
+# lava (fortaleza). "chefes" = nomes dos chefes das fases nao-marco, em
+# ordem; o chefe da fase-marco e o "boss" classico. "epitetos" = nome de
+# cada fase do mundo.
+const MUNDOS := [
+	{"nome":"Floresta dos Sussurros", "fundo":"floresta", "fases":12,
+		"elemento":"teia", "boss":"Aranha Demoníaca", "boss_sprite":"boss_spider",
+		"inimigos":["spider","bat","ghost","spider","knight","bat"],
+		"solo_topo":Color(0.32, 0.62, 0.42), "solo_corpo":Color(0.16, 0.24, 0.30),
+		"solo_linha":Color(0.10, 0.16, 0.22),
+		"epitetos":["Trilha dos Cogumelos","Clareira Sussurrante","Rio das Névoas",
+			"Teias do Amanhecer","Bosque dos Vagalumes","Raízes Antigas",
+			"Penhasco Verde","Brejo dos Sapos","Copa do Mundo","Tronco Oco",
+			"Ninho das Mariposas","Covil da Aranha"],
+		"chefes":["Lobo de Musgo","Coruja do Eclipse Menor","Javali de Espinhos",
+			"Serpente da Névoa","Golem de Raízes","Rainha das Mariposas",
+			"Urso de Pedra Verde","Sapo Rei do Brejo","Raposa de Brasas",
+			"Árvore Vingativa","Morcego Ancião"]},
+	{"nome":"Vila de Eldoria", "fundo":"vila", "fases":12,
+		"elemento":"telhado", "boss":"Cavaleiro das Trevas", "boss_sprite":"boss_knight",
+		"inimigos":["knight","bat","spider","knight","ghost","bat"],
+		"solo_topo":Color(0.78, 0.62, 0.45), "solo_corpo":Color(0.38, 0.30, 0.34),
+		"solo_linha":Color(0.26, 0.20, 0.26),
+		"epitetos":["Portão da Vila","Mercado Sombrio","Telhados de Eldoria",
+			"Praça das Marionetes","Poço dos Desejos","Forja Possuída",
+			"Beco das Sombras","Torre do Sino","Jardim da Bruxa",
+			"Muralha Leste","Casarão Assombrado","Pátio do Cavaleiro"],
+		"chefes":["Capitão da Guarda Sombria","Bruxa do Mercado","Gárgula do Telhado",
+			"Mestre das Marionetes","Duende do Poço","Ferreiro Possuído",
+			"Ladrão de Sombras","Carrasco da Praça","Alquimista Louco",
+			"Cavaleiro Enferrujado","Cão de Guerra do Eclipse"]},
+	{"nome":"Academia Arcana", "fundo":"academia", "fases":13,
+		"elemento":"runa", "boss":"Guardião da Academia", "boss_sprite":"boss_guardian",
+		"inimigos":["ghost","knight","bat","ghost","spider","knight"],
+		"solo_topo":Color(0.55, 0.62, 0.78), "solo_corpo":Color(0.24, 0.27, 0.42),
+		"solo_linha":Color(0.16, 0.18, 0.32),
+		"epitetos":["Saguão dos Selos","Biblioteca Infinita","Sala de Ilusões",
+			"Laboratório Proibido","Escadaria Viva","Arquivo dos Espelhos",
+			"Observatório","Dormitório Assombrado","Sala do Relógio",
+			"Jardim de Cristais","Torre do Diretor","Câmara dos Selos",
+			"Salão do Guardião"],
+		"chefes":["Mestre dos Selos","Bibliotecário Eterno","Professora de Ilusões",
+			"Quimera do Laboratório","Golem de Pergaminhos","Espelho Vivo",
+			"Coruja Professora","Aluno Proibido","Relógio Guardião",
+			"Serpente de Tinta","Diretor Fantasma","Armadura Encantada"]},
+	{"nome":"Ruínas Antigas", "fundo":"ruinas", "fases":13,
+		"elemento":"espinhos", "boss":"Feiticeiro das Trevas", "boss_sprite":"boss_sorcerer",
+		"inimigos":["ghost","spider","ghost","bat","knight","ghost"],
+		"solo_topo":Color(0.62, 0.52, 0.80), "solo_corpo":Color(0.30, 0.24, 0.44),
+		"solo_linha":Color(0.20, 0.15, 0.34),
+		"epitetos":["Areias do Eclipse","Templo Rachado","Cripta dos Reis",
+			"Salão das Esfinges","Poço Sem Fundo","Altar Esquecido",
+			"Corredor das Armadilhas","Tumba da Rainha","Obelisco Caído",
+			"Câmara do Oráculo","Ponte de Ossos","Santuário Roxo",
+			"Trono do Feiticeiro"],
+		"chefes":["Sacerdote do Eclipse","Escorpião de Ouro","Múmia Real",
+			"Esfinge Menor","Guardião da Cripta","Cultista Supremo",
+			"Golem de Obsidiana","Rainha Esquecida","Serpente do Templo",
+			"Oráculo Cego","Cavaleiro Sem Cabeça","Colosso Rachado"]},
+	{"nome":"Montanhas de Drakmor", "fundo":"montanhas", "fases":13,
+		"elemento":"gelo", "boss":"Serpente do Gelo", "boss_sprite":"boss_serpent",
+		"inimigos":["bat","ghost","bat","spider","knight","bat"],
+		"solo_topo":Color(0.92, 0.96, 1.0), "solo_corpo":Color(0.30, 0.38, 0.58),
+		"solo_linha":Color(0.20, 0.26, 0.46),
+		"epitetos":["Pé da Montanha","Trilha do Vento","Lago Congelado",
+			"Caverna de Cristal","Desfiladeiro Branco","Pico das Águias",
+			"Neve Eterna","Ponte de Gelo","Vale da Avalanche",
+			"Fortim Congelado","Cume do Norte","Olho da Tempestade",
+			"Lago da Serpente"],
+		"chefes":["Lobo Branco Alfa","Raposa do Vento Norte","Yeti das Geleiras",
+			"Golem de Avalanche","Águia de Gelo","Cabra Demoníaca",
+			"Troll da Neve","Espírito da Tempestade","Urso Polar Corrompido",
+			"Cavaleiro Congelado","Rainha da Nevasca","Dragão Jovem de Gelo"]},
+	{"nome":"Fortaleza do Eclipse", "fundo":"fortaleza", "fases":13,
+		"elemento":"lava", "boss":"Nyxaroth, a Entidade Ancestral", "boss_sprite":"boss_nyxaroth",
+		"inimigos":["knight","ghost","spider","knight","ghost","bat"],
+		"solo_topo":Color(0.72, 0.34, 0.30), "solo_corpo":Color(0.26, 0.18, 0.30),
+		"solo_linha":Color(0.17, 0.11, 0.22),
+		"epitetos":["Muralha Negra","Fosso de Lava","Salão das Correntes",
+			"Torre do Arauto","Prisão das Almas","Forja do Abismo",
+			"Jardim de Espinhos Negros","Câmara do Juiz","Ponte das Cinzas",
+			"Trono Vazio","Portal do Eclipse","Coração da Fortaleza",
+			"Arena de Nyxaroth"],
+		"chefes":["General do Eclipse","Arauto do Eclipse","Lorde das Correntes",
+			"Inquisidor Sombrio","Cavaleiro do Abismo","Golem de Lava",
+			"Rainha dos Espinhos Negros","Juiz Infernal","Dragão de Cinzas",
+			"Sombra do Trono","Guardião do Portal","Príncipe Caído"]},
+]
+
+# Compatibilidade: as 6 missoes-marco originais (nome/fundo/chefao).
 const MISSIONS := [
 	{"nome":"Missão 1 - Floresta dos Sussurros", "fundo":"floresta",
-		"boss":"Aranha Demoníaca", "boss_sprite":"boss_spider", "boss_hp":260.0,
-		"inimigos":["spider","bat","ghost","spider","knight","bat"],
-		"escala_hp":1.0, "escala_vel":1.0, "tempo_par":95.0,
-		"segredo":Vector2(905, 300), "plat_dy":[0, 0, 0, 0, 0, 0, 0, 0],
-		"solo_topo":Color(0.32, 0.62, 0.42), "solo_corpo":Color(0.16, 0.24, 0.30),
-		"solo_linha":Color(0.10, 0.16, 0.22)},
+		"boss":"Aranha Demoníaca", "boss_sprite":"boss_spider", "boss_hp":260.0},
 	{"nome":"Missão 2 - Vila de Eldoria", "fundo":"vila",
-		"boss":"Cavaleiro das Trevas", "boss_sprite":"boss_knight", "boss_hp":330.0,
-		"inimigos":["knight","bat","spider","knight","ghost","bat"],
-		"escala_hp":1.15, "escala_vel":1.06, "tempo_par":100.0,
-		"segredo":Vector2(1905, 285), "plat_dy":[-24, 18, -14, 22, -20, 14, -10, 10],
-		"solo_topo":Color(0.78, 0.62, 0.45), "solo_corpo":Color(0.38, 0.30, 0.34),
-		"solo_linha":Color(0.26, 0.20, 0.26)},
+		"boss":"Cavaleiro das Trevas", "boss_sprite":"boss_knight", "boss_hp":330.0},
 	{"nome":"Missão 3 - Academia Arcana", "fundo":"academia",
-		"boss":"Guardião da Academia", "boss_sprite":"boss_guardian", "boss_hp":400.0,
-		"inimigos":["ghost","knight","bat","ghost","spider","knight"],
-		"escala_hp":1.3, "escala_vel":1.12, "tempo_par":105.0,
-		"segredo":Vector2(2985, 280), "plat_dy":[20, -26, 16, -18, 24, -22, 12, -8],
-		"solo_topo":Color(0.55, 0.62, 0.78), "solo_corpo":Color(0.24, 0.27, 0.42),
-		"solo_linha":Color(0.16, 0.18, 0.32)},
+		"boss":"Guardião da Academia", "boss_sprite":"boss_guardian", "boss_hp":400.0},
 	{"nome":"Missão 4 - Ruínas Antigas", "fundo":"ruinas",
-		"boss":"Feiticeiro das Trevas", "boss_sprite":"boss_sorcerer", "boss_hp":470.0,
-		"inimigos":["ghost","spider","ghost","bat","knight","ghost"],
-		"escala_hp":1.45, "escala_vel":1.18, "tempo_par":110.0,
-		"segredo":Vector2(605, 380), "plat_dy":[-16, 24, -22, 12, -12, 20, -16, 14],
-		"solo_topo":Color(0.62, 0.52, 0.80), "solo_corpo":Color(0.30, 0.24, 0.44),
-		"solo_linha":Color(0.20, 0.15, 0.34)},
+		"boss":"Feiticeiro das Trevas", "boss_sprite":"boss_sorcerer", "boss_hp":470.0},
 	{"nome":"Missão 5 - Montanhas de Drakmor", "fundo":"montanhas",
-		"boss":"Serpente do Gelo", "boss_sprite":"boss_serpent", "boss_hp":540.0,
-		"inimigos":["bat","ghost","bat","spider","knight","bat"],
-		"escala_hp":1.6, "escala_vel":1.24, "tempo_par":115.0,
-		"segredo":Vector2(2650, 320), "plat_dy":[14, -18, 22, -24, 16, -14, 8, -12],
-		"solo_topo":Color(0.92, 0.96, 1.0), "solo_corpo":Color(0.30, 0.38, 0.58),
-		"solo_linha":Color(0.20, 0.26, 0.46)},
+		"boss":"Serpente do Gelo", "boss_sprite":"boss_serpent", "boss_hp":540.0},
 	{"nome":"Missão Final - Fortaleza do Eclipse", "fundo":"fortaleza",
 		"boss":"Nyxaroth, a Entidade Ancestral", "boss_sprite":"boss_nyxaroth",
-		"boss_hp":680.0,
-		"inimigos":["knight","ghost","spider","knight","ghost","bat"],
-		"escala_hp":1.8, "escala_vel":1.32, "tempo_par":125.0,
-		"segredo":Vector2(4135, 370), "plat_dy":[-22, 16, -12, 20, -18, 12, -8, 8],
-		"solo_topo":Color(0.72, 0.34, 0.30), "solo_corpo":Color(0.26, 0.18, 0.30),
-		"solo_linha":Color(0.17, 0.11, 0.22)},
+		"boss_hp":680.0},
 ]
+
+# Repertorio de movimentos de chefao. Cada chefe compoe 3-4 destes (ordem
+# propria); todos tem telegrafo justo, janela ABERTO e furia que acelera
+# sem trocar o padrao.
+const REPERTORIO := ["salto", "investida", "cuspe", "reforcos",
+	"teleporte", "onda", "chuva", "rajada"]
+
+const ACESSORIOS := ["chifres", "coroa", "asas", "aura",
+	"cristais", "armadura", "olhos", "cauda"]
+
+const CLIMAS := ["limpo", "folhas", "nevoa", "chuva", "brasas", "estrelas", "neve"]
+const HORARIOS := ["dia", "entardecer", "noite", "amanhecer"]
+
+# Tintas do fundo por variacao (identidade sem binario novo).
+const TINTAS := [
+	Color(1, 1, 1), Color(1.05, 0.92, 0.85), Color(0.82, 0.88, 1.08),
+	Color(0.9, 1.05, 0.92), Color(1.08, 0.88, 1.0), Color(0.85, 0.95, 1.05),
+]
+
+# Tintas dos chefes nao-marco (sprite existente + tinta + acessorio).
+const TINTAS_CHEFE := [
+	Color(1, 1, 1), Color(1.15, 0.85, 0.8), Color(0.8, 0.95, 1.2),
+	Color(0.85, 1.15, 0.9), Color(1.1, 0.9, 1.25), Color(1.2, 1.05, 0.7),
+	Color(0.75, 0.85, 1.1), Color(1.05, 0.8, 1.05),
+]
+
+const SPRITES_CHEFE := ["boss_spider", "boss_knight", "boss_guardian",
+	"boss_sorcerer", "boss_serpent", "boss_nyxaroth"]
+
+# ---------------------------------------------------------------------------
+# TEMPLATES desenhados a mao. Coordenadas absolutas da fase (chao y=540).
+# "chaos": [x, largura] dos segmentos (buraco = vao entre segmentos).
+# "plats": [x, y, largura]; y=534 e ponte sobre buraco (nao quebra),
+# as demais sao plataformas altas (quebram apos ~1,1s em cima).
+# "inimigos": x dos inimigos iniciais (tipo vem da mistura do mundo).
+# "ondas": [gatilho_x, quantidade, dx] - ao cruzar o gatilho, surgem
+# inimigos a dx px a frente (com aviso); nunca travam o avanco.
+# "segredo": [x, y] do cristal grande atras da grade (perto do inicio,
+# visivel); "alavanca": x da alavanca que abre a grade (portal de retorno
+# aparece ao lado). "checkpoints": xs. Arena do chefao comeca em
+# largura-820; respiro (fogueira+cura) em largura-980.
+# ---------------------------------------------------------------------------
+const TEMPLATES := [
+	{"nome":"classica", "largura":4400.0,
+		"chaos":[[-100,1250],[1240,980],[2310,1050],[3450,1100]],
+		"plats":[[1130,534,130],[2200,534,130],[3340,534,130],
+			[520,430,190],[820,350,170],[1500,420,190],[1820,335,170],
+			[2560,415,190],[2900,330,180],[3680,420,180],[4050,420,180]],
+		"inimigos":[700,1050,1400,1700,1980,2450,2750,3050],
+		"ondas":[[1150,2,520],[2350,2,520],[2950,3,480]],
+		"segredo":[430,470], "alavanca":2720.0, "checkpoints":[1500,3000]},
+	{"nome":"escadaria", "largura":4000.0,
+		"chaos":[[-100,900],[890,760],[1740,820],[2650,700],[3440,760]],
+		"plats":[[800,534,120],[1650,534,120],[2560,534,120],[3350,534,120],
+			[380,445,170],[640,360,160],[1080,445,170],[1330,350,160],
+			[1980,440,170],[2260,345,160],[2880,435,170],[3160,340,160]],
+		"inimigos":[620,1180,1520,2050,2400,2950],
+		"ondas":[[950,2,500],[2000,3,500],[2650,2,460]],
+		"segredo":[300,465], "alavanca":2380.0, "checkpoints":[1400,2750]},
+	{"nome":"buracos", "largura":4700.0,
+		"chaos":[[-100,800],[830,620],[1580,560],[2270,640],[3040,580],[3680,1150]],
+		"plats":[[1450,534,150],[2910,534,150],
+			[420,440,180],[1020,430,180],[1760,420,180],[2050,335,160],
+			[2500,425,180],[3220,420,180],[3520,335,160],[3980,425,180]],
+		"inimigos":[560,1080,1830,2520,3260,3580],
+		"ondas":[[900,2,560],[2150,3,540],[3350,3,500]],
+		"segredo":[380,465], "alavanca":2980.0, "checkpoints":[1700,3150]},
+	{"nome":"torres", "largura":4200.0,
+		"chaos":[[-100,1500],[1490,1200],[2780,1600]],
+		"plats":[[1400,534,120],[2690,534,120],
+			[460,450,160],[720,360,150],[960,275,150],[1220,360,150],
+			[1720,450,160],[1980,355,150],[2240,270,150],[2500,360,150],
+			[3060,445,170],[3380,350,160]],
+		"inimigos":[760,1120,1850,2320,2900,3250],
+		"ondas":[[1250,2,520],[2450,3,520]],
+		"segredo":[1020,215], "alavanca":2620.0, "checkpoints":[1650,2950]},
+	{"nome":"vale", "largura":5200.0,
+		"chaos":[[-100,1300],[1290,1100],[2480,1150],[3720,1700]],
+		"plats":[[1200,534,120],[2390,534,120],[3630,534,120],
+			[560,435,200],[860,350,180],[1620,430,200],[1920,340,180],
+			[2820,425,200],[3120,335,180],[4020,430,190],[4320,350,180]],
+		"inimigos":[720,1080,1560,1900,2280,2720,3100,3480,3920],
+		"ondas":[[1350,3,560],[2650,3,560],[3850,3,520]],
+		"segredo":[460,465], "alavanca":3320.0, "checkpoints":[1750,3400]},
+	{"nome":"zigzag", "largura":4600.0,
+		"chaos":[[-100,1000],[990,850],[1930,850],[2870,850],[3810,950]],
+		"plats":[[900,534,120],[1840,534,120],[2780,534,120],[3720,534,120],
+			[400,350,170],[700,445,170],[1250,345,170],[1550,440,170],
+			[2200,340,170],[2500,435,170],[3140,345,170],[3440,440,170]],
+		"inimigos":[640,1200,1620,2140,2560,3080,3500],
+		"ondas":[[1100,2,520],[2300,3,520],[3150,2,480]],
+		"segredo":[460,290], "alavanca":2890.0, "checkpoints":[1600,3100]},
+	{"nome":"ponte_longa", "largura":5000.0,
+		"chaos":[[-100,1100],[1650,900],[3200,900],[4750,500]],
+		"plats":[[1000,534,660],[2550,534,660],[4100,534,660],
+			[480,430,190],[820,345,170],[1900,425,190],[2240,335,170],
+			[3450,425,190],[3790,340,170],[4400,430,180]],
+		"inimigos":[700,1350,2050,2400,2900,3600,3950,4400],
+		"ondas":[[1500,2,620],[3050,3,620],[3550,2,420]],
+		"segredo":[400,465], "alavanca":3680.0, "checkpoints":[1900,3450]},
+	{"nome":"arena_aberta", "largura":3800.0,
+		"chaos":[[-100,1400],[1390,1100],[2580,1400]],
+		"plats":[[1300,534,120],[2490,534,120],
+			[520,440,220],[870,355,190],[1620,435,220],[1950,350,190],
+			[2820,440,200],[3120,355,180]],
+		"inimigos":[680,1040,1500,1900,2280,2720],
+		"ondas":[[900,3,560],[2100,3,560]],
+		"segredo":[380,465], "alavanca":2320.0, "checkpoints":[1500,2650]},
+	{"nome":"subida", "largura":4400.0,
+		"chaos":[[-100,950],[940,800],[1830,800],[2720,800],[3610,950]],
+		"plats":[[850,534,120],[1740,534,120],[2630,534,120],[3520,534,120],
+			[420,455,170],[680,375,160],[1180,440,170],[1460,350,160],
+			[2080,430,170],[2360,340,160],[2980,420,170],[3260,330,160],
+			[3860,435,180]],
+		"inimigos":[600,1250,1680,2150,2580,3050,3420],
+		"ondas":[[1050,2,540],[2250,3,540],[2950,2,460]],
+		"segredo":[300,470], "alavanca":2760.0, "checkpoints":[1550,3000]},
+	{"nome":"fortaleza_longa", "largura":5600.0,
+		"chaos":[[-100,1150],[1140,950],[2180,950],[3220,950],[4260,1500]],
+		"plats":[[1050,534,120],[2090,534,120],[3130,534,120],[4170,534,120],
+			[500,435,190],[830,345,170],[1480,430,190],[1810,340,170],
+			[2520,425,190],[2850,335,170],[3560,425,190],[3890,340,170],
+			[4520,430,190],[4840,360,180]],
+		"inimigos":[700,1080,1600,1980,2620,3000,3660,4020,4580],
+		"ondas":[[1300,3,560],[2700,3,560],[4050,3,540]],
+		"segredo":[420,465], "alavanca":3720.0, "checkpoints":[1800,3600]},
+]
+
+# Desafio opcional de cada fase (roda em ciclo; registrado no save).
+const DESAFIOS := ["sem_morrer", "combo20", "segredo", "rapido", "sem_cura"]
+const DESAFIO_TEXTO := {
+	"sem_morrer":"Desafio: vença sem morrer",
+	"combo20":"Desafio: combo x20",
+	"segredo":"Desafio: ache o segredo",
+	"rapido":"Desafio: vença rápido (tempo par)",
+	"sem_cura":"Desafio: vença sem pegar cura",
+}
+
+static var _cache: Array = []
+
+## Indice global da fase-marco (ultima) de cada mundo.
+static func marco_do_mundo(mundo: int) -> int:
+	var acc := 0
+	for m in mundo + 1:
+		acc += int(MUNDOS[m]["fases"])
+	return acc - 1
+
+## Primeira fase de cada mundo.
+static func inicio_do_mundo(mundo: int) -> int:
+	var acc := 0
+	for m in mundo:
+		acc += int(MUNDOS[m]["fases"])
+	return acc
+
+## As 76 fases, geradas uma vez (deterministico).
+static func fases() -> Array:
+	if not _cache.is_empty():
+		return _cache
+	var lista: Array = []
+	var idx := 0
+	for mundo in MUNDOS.size():
+		var md: Dictionary = MUNDOS[mundo]
+		var quantas: int = md["fases"]
+		for pos in quantas:
+			lista.append(_gerar_fase(idx, mundo, pos, quantas))
+			idx += 1
+	_cache = lista
+	return lista
+
+static func _gerar_fase(idx: int, mundo: int, pos: int, quantas: int) -> Dictionary:
+	var md: Dictionary = MUNDOS[mundo]
+	var marco: bool = pos == quantas - 1
+	# template: rotacao com passo coprimo -> vizinhos nunca repetem e o
+	# marco de cada mundo cai num desenho diferente
+	var tpl: Dictionary = TEMPLATES[(idx * 3 + mundo) % TEMPLATES.size()]
+	if marco and mundo == 5:
+		tpl = TEMPLATES[9] # a final e a mais longa
+	var largura: float = tpl["largura"]
+	var progresso: float = float(idx) / float(TOTAL_FASES - 1)
+	# chefe proprio
+	var chefe_nome: String
+	var chefe_sprite: String
+	var chefe_tinta: Color
+	var chefe_escala: float
+	if marco:
+		chefe_nome = md["boss"]
+		chefe_sprite = md["boss_sprite"]
+		chefe_tinta = Color(1, 1, 1)
+		chefe_escala = 1.12
+	else:
+		chefe_nome = md["chefes"][pos]
+		chefe_sprite = SPRITES_CHEFE[(idx + mundo * 2) % SPRITES_CHEFE.size()]
+		chefe_tinta = TINTAS_CHEFE[idx % TINTAS_CHEFE.size()]
+		chefe_escala = 0.88 + 0.07 * float(idx % 4)
+	var boss_hp: float = 225.0 + float(idx) * 7.5 + (95.0 if marco else 0.0)
+	# padrao proprio: 3-4 movimentos do repertorio, ordem por formula
+	var padrao: Array = []
+	var n_mov := 4 if marco or idx % 2 == 0 else 3
+	var passo := 3 # coprimo com 8: visita movimentos distintos
+	var ini := (idx * 5 + mundo) % REPERTORIO.size()
+	for k in n_mov:
+		padrao.append(REPERTORIO[(ini + k * passo) % REPERTORIO.size()])
+	if marco and "reforcos" not in padrao:
+		padrao[padrao.size() - 1] = "reforcos"
+	# mistura de inimigos rodada pela posicao na fase
+	var mix: Array = []
+	var base_mix: Array = md["inimigos"]
+	for k in base_mix.size():
+		mix.append(base_mix[(k + pos) % base_mix.size()])
+	return {
+		"idx": idx, "mundo": mundo, "pos": pos, "marco": marco,
+		"nome": md["nome"] + " — " + md["epitetos"][pos],
+		"nome_curto": md["epitetos"][pos],
+		"mundo_nome": md["nome"], "fundo": md["fundo"],
+		"elemento": md["elemento"],
+		"template": tpl["nome"], "tpl": tpl, "largura": largura,
+		"arena_x": largura - 820.0, "respiro_x": largura - 980.0,
+		"boss": chefe_nome, "boss_sprite": chefe_sprite,
+		"boss_tinta": chefe_tinta, "boss_escala": chefe_escala,
+		"boss_hp": boss_hp, "padrao": padrao,
+		"acessorio": ACESSORIOS[idx % ACESSORIOS.size()],
+		"inimigos": mix,
+		"escala_hp": 1.0 + progresso * 1.05,
+		"escala_vel": 1.0 + progresso * 0.30,
+		"tempo_par": largura / 55.0 + 28.0,
+		"tinta": TINTAS[(idx + mundo) % TINTAS.size()],
+		"clima": _clima_do_mundo(mundo, idx),
+		"horario": HORARIOS[(idx + mundo * 3) % HORARIOS.size()],
+		"solo_topo": md["solo_topo"], "solo_corpo": md["solo_corpo"],
+		"solo_linha": md["solo_linha"],
+		"desafio": DESAFIOS[idx % DESAFIOS.size()],
+		"semente": 1234 + idx * 777,
+	}
+
+## Clima coerente com o mundo (neve so nas montanhas, brasas na fortaleza).
+static func _clima_do_mundo(mundo: int, idx: int) -> String:
+	var opcoes: Array = [
+		["folhas", "limpo", "nevoa", "chuva"],
+		["limpo", "chuva", "entardecer_folhas", "nevoa"],
+		["estrelas", "limpo", "nevoa"],
+		["nevoa", "estrelas", "limpo"],
+		["neve", "neve", "limpo", "nevoa"],
+		["brasas", "brasas", "nevoa", "limpo"],
+	][mundo]
+	var c: String = opcoes[idx % opcoes.size()]
+	return "folhas" if c == "entardecer_folhas" else c

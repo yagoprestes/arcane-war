@@ -1,11 +1,16 @@
 extends Node2D
-## ARCANE WAR - A Guerra dos Magos (Godot 4)
+## ARCANE WAR - A Guerra dos Magos (Godot 4) - v4
 ## Acao e plataforma 2D em pixel art: ande, pule, mire e atire.
 ## PC: mouse mira, botao esquerdo atira. Celular (link /mobile/ ou toque
 ## na tela): joystick esquerdo anda, joystick direito mira e atira.
-## Progressao: so a Missao 1 comeca liberada; vencer desbloqueia a proxima,
-## um poder novo e uma melhoria a escolher. Progresso salvo entre sessoes.
-## Sem trava de matar todos: avance livre; so o chefao fecha a arena.
+## 76 fases em 6 mundos (ver scripts/level_data.gd): progressao sequencial
+## bloqueada, cada fase com chefe proprio (nome, visual com tinta/acessorio
+## em codigo e padrao de ataques proprio), segredo atras de grade com
+## alavanca, ondas roteirizadas, respiro pre-chefao e desafio opcional.
+## A ultima fase de cada mundo e a fase-marco das missoes originais e
+## libera um poder novo + melhoria a escolher. Save compativel com v2/v3
+## (migra e tambem grava o formato antigo). Sem trava de matar todos:
+## avance livre; so o chefao fecha a arena.
 
 const Powers = preload("res://scripts/powers.gd")
 const Levels = preload("res://scripts/level_data.gd")
@@ -13,11 +18,11 @@ const SomScript = preload("res://scripts/som.gd")
 
 const VIEW_W := 1152.0
 const VIEW_H := 648.0
-const WORLD_W := 4400.0
+const WORLD_W := 4400.0 # largura padrao; cada fase define a sua
 const GROUND_Y := 540.0
 const GRAVITY := 1900.0
 const SAVE_PATH := "user://arcane_war_save.cfg"
-const VERSAO := "v3.0.0"
+const VERSAO := "v4.0.0"
 # Paleta reservada (estudo de pixel art): vermelho = perigo, dourado =
 # recompensa/selecao, ciano = interativo/cristal, verde = cura.
 const COR_PERIGO := Color(1.0, 0.16, 0.24)
@@ -31,7 +36,7 @@ const COR_TEXTO_FRACO := Color(0.78, 0.82, 0.95)
 var tex := {}
 var font: Font
 var som: Node
-var state := "title" # title | select | play | pause | win | over | upgrade
+var state := "title" # title | select | play | pause | win | over | upgrade | opcoes | colecao
 var mission_idx := 0
 var time := 0.0
 var camera_x := 0.0
@@ -40,11 +45,24 @@ var lives := 3
 var checkpoint := Vector2(140, GROUND_Y)
 
 # ---- progresso salvo ----
-var unlocked := 0 # maior indice de missao liberada
-var stars: Array = [0, 0, 0, 0, 0, 0]
-var best_score: Array = [0, 0, 0, 0, 0, 0]
+var fases: Array = [] # as 76 fases (level_data.gd)
+var unlocked := 0 # maior indice de FASE liberada (0..75)
+var stars: Array = [] # estrelas por fase (76)
+var best_score: Array = [] # recorde de pontos por fase
+var best_time: Array = [] # recorde de tempo por fase (0 = sem recorde)
+var segredos: Array = [] # segredo achado por fase (bool)
+var desafios_done: Array = [] # desafio opcional cumprido por fase (bool)
 var upgrades := {} # id -> quantidade
 var total_crystals := 0
+var eclipse_liberado := false # Modo Eclipse (NG+) apos vencer a fase 76
+var modo_eclipse := false
+# opcoes salvas (compativeis: save antigo usa os padroes)
+var opcoes := {"ui_escala": 1.0, "contraste": false, "reduzir_shake": false,
+	"reduzir_flash": false, "touch_opacidade": 1.0, "touch_tamanho": 1.0,
+	"touch_invertido": false, "volume_musica": -6.0, "volume_efeitos": 0.0}
+var som_mundo_atual := -1
+var opcoes_volta := "title"
+var select_mundo := 0 # pagina da selecao (um mundo por pagina)
 
 # ---- jogador (pos = centro dos pes) ----
 var p_pos := Vector2(140, GROUND_Y)
@@ -100,6 +118,25 @@ var crystals: Array = []
 var beams: Array = []
 var corpses: Array = []
 var plat_state := {}
+var world_w := WORLD_W
+var arena_x := 3580.0
+var respiro_x := 3420.0
+var ondas: Array = [] # ondas roteirizadas pendentes {gatilho, quantos, dx}
+var zonas: Array = [] # zonas do elemento do mundo {x, w, tipo}
+var placas: Array = [] # placas de tutorial/sala-aula {x, texto}
+var checkpoints_fase: Array = []
+var checkpoint_idx := -1
+var segredo_pos := Vector2.ZERO
+var grade_aberta := false
+var alavanca_pos := Vector2.ZERO
+var alavanca_usada := false
+var portal_pos := Vector2.ZERO
+var portal_destino := Vector2.ZERO
+var portal_ativo := false
+var portal_cd := 0.0
+var curou_na_fase := false
+var desafio_ok := false
+var recorde_tempo_novo := false
 var boss := {}
 var boss_active := false
 var boss_defeated := false
@@ -173,8 +210,17 @@ func _ready() -> void:
 	tex["bg_near"] = load("res://assets/backgrounds/bg_near.png")
 	for bg in ["academia", "vila", "floresta", "ruinas", "montanhas", "fortaleza"]:
 		tex["bg_" + bg] = load("res://assets/backgrounds/" + bg + ".png")
+	fases = Levels.fases()
+	for i in Levels.TOTAL_FASES:
+		stars.append(0)
+		best_score.append(0)
+		best_time.append(0.0)
+		segredos.append(false)
+		desafios_done.append(false)
 	_load_save()
+	_aplicar_volumes()
 	_detect_touch_mode()
+	_aplicar_layout_touch()
 	_apply_upgrades()
 	for p in Powers.LIST:
 		ammo.append(p["municao"])
@@ -191,32 +237,105 @@ func _detect_touch_mode() -> void:
 	if DisplayServer.is_touchscreen_available():
 		touch_mode = true
 
-# ---------------- save ----------------
+# ---------------- save (v4, compativel com v2/v3) ----------------
+func fase_atual() -> Dictionary:
+	return fases[clampi(mission_idx, 0, fases.size() - 1)]
+
+func _op(chave: String) -> Variant:
+	return opcoes.get(chave, {"ui_escala": 1.0, "contraste": false,
+		"reduzir_shake": false, "reduzir_flash": false, "touch_opacidade": 1.0,
+		"touch_tamanho": 1.0, "touch_invertido": false,
+		"volume_musica": -6.0, "volume_efeitos": 0.0}.get(chave))
+
 func _load_save() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SAVE_PATH) != OK:
 		return
-	unlocked = clampi(int(cfg.get_value("progresso", "unlocked", 0)), 0, 5)
-	var st: Array = cfg.get_value("progresso", "stars", [0, 0, 0, 0, 0, 0])
-	var bs: Array = cfg.get_value("progresso", "best_score", [0, 0, 0, 0, 0, 0])
-	for i in 6:
-		if i < st.size():
-			stars[i] = clampi(int(st[i]), 0, 3)
-		if i < bs.size():
-			best_score[i] = int(bs[i])
 	upgrades = cfg.get_value("progresso", "upgrades", {})
 	total_crystals = int(cfg.get_value("progresso", "total_crystals", 0))
 	som.mudo = bool(cfg.get_value("opcoes", "mudo", false))
+	for chave in opcoes.keys():
+		if cfg.has_section_key("opcoes", chave):
+			opcoes[chave] = cfg.get_value("opcoes", chave, opcoes[chave])
+	eclipse_liberado = bool(cfg.get_value("progresso", "eclipse_liberado", false))
+	modo_eclipse = bool(cfg.get_value("progresso", "modo_eclipse", false)) and eclipse_liberado
+	if cfg.has_section_key("progresso", "fases_unlocked"):
+		# save v4
+		unlocked = clampi(int(cfg.get_value("progresso", "fases_unlocked", 0)),
+			0, Levels.TOTAL_FASES - 1)
+		var st: Array = cfg.get_value("progresso", "fases_stars", [])
+		var bs: Array = cfg.get_value("progresso", "fases_best", [])
+		var bt: Array = cfg.get_value("progresso", "fases_best_time", [])
+		var sg: Array = cfg.get_value("progresso", "segredos", [])
+		var df: Array = cfg.get_value("progresso", "desafios", [])
+		for i in Levels.TOTAL_FASES:
+			if i < st.size():
+				stars[i] = clampi(int(st[i]), 0, 3)
+			if i < bs.size():
+				best_score[i] = int(bs[i])
+			if i < bt.size():
+				best_time[i] = float(bt[i])
+			if i < sg.size():
+				segredos[i] = bool(sg[i])
+			if i < df.size():
+				desafios_done[i] = bool(df[i])
+	else:
+		# MIGRACAO v2/v3: unlocked era a missao liberada (0..5). Quem tinha
+		# a Missao N liberada ganha o mundo N inteiro a partir da 1a fase
+		# (nada se perde); estrelas/recordes vao para as fases-marco.
+		var velho_unlocked := clampi(int(cfg.get_value("progresso", "unlocked", 0)), 0, 5)
+		unlocked = Levels.inicio_do_mundo(velho_unlocked)
+		var st2: Array = cfg.get_value("progresso", "stars", [0, 0, 0, 0, 0, 0])
+		var bs2: Array = cfg.get_value("progresso", "best_score", [0, 0, 0, 0, 0, 0])
+		for m in 6:
+			var marco: int = Levels.marco_do_mundo(m)
+			if m < st2.size():
+				stars[marco] = clampi(int(st2[m]), 0, 3)
+			if m < bs2.size():
+				best_score[marco] = int(bs2[m])
+	select_mundo = int(fases[clampi(unlocked, 0, fases.size() - 1)]["mundo"])
+	select_foco = unlocked
 
 func _save() -> void:
 	var cfg := ConfigFile.new()
-	cfg.set_value("progresso", "unlocked", unlocked)
-	cfg.set_value("progresso", "stars", stars)
-	cfg.set_value("progresso", "best_score", best_score)
+	# formato v4 (76 fases)
+	cfg.set_value("progresso", "fases_unlocked", unlocked)
+	cfg.set_value("progresso", "fases_stars", stars)
+	cfg.set_value("progresso", "fases_best", best_score)
+	cfg.set_value("progresso", "fases_best_time", best_time)
+	cfg.set_value("progresso", "segredos", segredos)
+	cfg.set_value("progresso", "desafios", desafios_done)
+	cfg.set_value("progresso", "eclipse_liberado", eclipse_liberado)
+	cfg.set_value("progresso", "modo_eclipse", modo_eclipse)
 	cfg.set_value("progresso", "upgrades", upgrades)
 	cfg.set_value("progresso", "total_crystals", total_crystals)
+	# formato antigo tambem gravado (downgrade nao perde o essencial)
+	var mundo_atual: int = int(fases[clampi(unlocked, 0, fases.size() - 1)]["mundo"])
+	cfg.set_value("progresso", "unlocked", mundo_atual)
+	var st_old: Array = []
+	var bs_old: Array = []
+	for m in 6:
+		st_old.append(int(stars[Levels.marco_do_mundo(m)]))
+		bs_old.append(int(best_score[Levels.marco_do_mundo(m)]))
+	cfg.set_value("progresso", "stars", st_old)
+	cfg.set_value("progresso", "best_score", bs_old)
 	cfg.set_value("opcoes", "mudo", som.mudo)
+	for chave in opcoes.keys():
+		cfg.set_value("opcoes", chave, opcoes[chave])
 	cfg.save(SAVE_PATH)
+
+func _aplicar_layout_touch() -> void:
+	# posicao dos controles de toque (normal ou invertida), salva em opcoes
+	if bool(_op("touch_invertido")):
+		joy_center = Vector2(VIEW_W - 150, VIEW_H - 140)
+		aim_center = Vector2(150, VIEW_H - 140)
+		jump_btn = Vector2(315, VIEW_H - 105)
+	else:
+		joy_center = Vector2(150, VIEW_H - 140)
+		aim_center = Vector2(VIEW_W - 150, VIEW_H - 140)
+		jump_btn = Vector2(VIEW_W - 315, VIEW_H - 105)
+	joy_knob = Vector2.ZERO
+	aim_knob = Vector2.ZERO
 
 func _up(id: String) -> int:
 	return int(upgrades.get(id, 0))
@@ -228,90 +347,181 @@ func _dano_mult() -> float:
 	return 1.0 + 0.18 * _up("dano")
 
 func _power_unlocked(i: int) -> bool:
+	# "desbloqueio" = mundo cuja fase-marco precisa ser vencida
 	var req: int = Powers.LIST[i]["desbloqueio"]
-	return req < 0 or unlocked > req
+	return req < 0 or unlocked > Levels.marco_do_mundo(req)
 
-# ---------------- fase ----------------
+# ---------------- fase (montada do template curado) ----------------
 func _build_level() -> void:
-	grounds = [
-		Rect2(-100, GROUND_Y, 1250, 140),
-		Rect2(1240, GROUND_Y, 980, 140),
-		Rect2(2310, GROUND_Y, 1050, 140),
-		Rect2(3450, GROUND_Y, 1100, 140),
-	]
-	var dy: Array = Levels.MISSIONS[mission_idx]["plat_dy"]
-	var base_plats := [
-		Rect2(520, 430, 190, 18), Rect2(820, 350, 170, 18),
-		Rect2(1500, 420, 190, 18), Rect2(1820, 335, 170, 18),
-		Rect2(2560, 415, 190, 18), Rect2(2900, 330, 180, 18),
-		Rect2(3680, 420, 180, 18), Rect2(4050, 420, 180, 18),
-	]
-	platforms = [
-		Rect2(1130, GROUND_Y - 6, 130, 18),
-		Rect2(2200, GROUND_Y - 6, 130, 18),
-		Rect2(3340, GROUND_Y - 6, 130, 18),
-	]
-	for i in base_plats.size():
-		var r: Rect2 = base_plats[i]
-		platforms.append(Rect2(r.position.x, r.position.y + float(dy[i]), r.size.x, r.size.y))
+	var f: Dictionary = fase_atual()
+	var tpl: Dictionary = f["tpl"]
+	world_w = float(f["largura"])
+	arena_x = float(f["arena_x"])
+	respiro_x = float(f["respiro_x"])
+	grounds.clear()
+	for g in tpl["chaos"]:
+		grounds.append(Rect2(float(g[0]), GROUND_Y, float(g[1]), 140))
+	platforms.clear()
+	for pl in tpl["plats"]:
+		platforms.append(Rect2(float(pl[0]), float(pl[1]), float(pl[2]), 18))
+	# inimigos iniciais (nunca no respiro nem na arena)
 	enemies.clear()
-	var mix: Array = Levels.MISSIONS[mission_idx]["inimigos"]
-	var spots := [700.0, 1050.0, 1400.0, 1700.0, 1980.0, 2450.0,
-		2750.0, 3050.0, 3250.0, 3400.0, 900.0, 2150.0]
+	var mix: Array = f["inimigos"]
+	var spots: Array = tpl["inimigos"]
 	for i in spots.size():
+		var x := float(spots[i])
+		if x > respiro_x - 260.0:
+			continue
 		var tipo: String = mix[i % mix.size()]
-		var y := GROUND_Y
-		if tipo == "bat":
-			y = 290.0
-		elif tipo == "ghost":
-			y = 365.0
-		_spawn(tipo, spots[i], y)
-	pickups = [
-		{"tipo":"vida","pos":Vector2(880, 310 + float(dy[1]))},
-		{"tipo":"municao","pos":Vector2(1880, 295 + float(dy[3]))},
-		{"tipo":"vassoura","pos":Vector2(2620, 375 + float(dy[4]))},
-		{"tipo":"vida","pos":Vector2(2960, 290 + float(dy[5]))},
-		{"tipo":"municao","pos":Vector2(3740, 380 + float(dy[6]))},
-	]
-	# cristais: fileiras no caminho + arcos sobre buracos + altos nas plataformas
+		_spawn(tipo, x, _y_do_tipo(tipo))
+	# ondas roteirizadas por gatilho de posicao
+	ondas.clear()
+	for o in tpl["ondas"]:
+		ondas.append({"gatilho": float(o[0]), "quantos": int(o[1]),
+			"dx": float(o[2]), "feita": false})
+	# zonas do elemento do mundo (posicoes deterministicas sobre o chao)
+	zonas.clear()
+	var elemento: String = f["elemento"]
+	if elemento in ["teia", "runa", "espinhos", "lava"]:
+		var rng_z := RandomNumberGenerator.new()
+		rng_z.seed = int(f["semente"]) + 31
+		for frac in [0.24, 0.44, 0.64]:
+			var zx: float = world_w * frac + rng_z.randf_range(-90.0, 90.0)
+			if _chao_em(zx + 45.0) and zx < respiro_x - 320.0:
+				zonas.append({"x": zx, "w": 96.0, "tipo": elemento})
+	# itens: cura/municao/vassoura nas plataformas + cura no respiro
+	pickups.clear()
+	var tipos_item := ["vida", "municao", "vassoura", "vida", "municao"]
+	var plats_altas: Array = []
+	for pl in platforms:
+		if pl.position.y < GROUND_Y - 40.0:
+			plats_altas.append(pl)
+	for i in mini(tipos_item.size(), plats_altas.size()):
+		var pr: Rect2 = plats_altas[[1, 3, 5, 2, 4][i] % plats_altas.size()]
+		pickups.append({"tipo": tipos_item[i],
+			"pos": Vector2(pr.get_center().x, pr.position.y - 42.0)})
+	pickups.append({"tipo": "vida", "pos": Vector2(respiro_x + 70.0, GROUND_Y - 46.0)})
+	pickups.append({"tipo": "municao", "pos": Vector2(respiro_x - 60.0, GROUND_Y - 46.0)})
+	# cristais: fileiras no chao, arcos sobre buracos, pontos nas plataformas
 	crystals.clear()
-	var crystal_spots := [
-		Vector2(420, 470), Vector2(490, 470), Vector2(560, 470),
-		Vector2(615, 385), Vector2(955, 305 + float(dy[1])),
-		Vector2(1160, 455), Vector2(1195, 430), Vector2(1230, 455),
-		Vector2(1595, 375 + float(dy[2])), Vector2(1905, 290 + float(dy[3])),
-		Vector2(2230, 455), Vector2(2265, 430), Vector2(2300, 455),
-		Vector2(2655, 370 + float(dy[4])), Vector2(2990, 285 + float(dy[5])),
-		Vector2(3300, 470), Vector2(3370, 455), Vector2(3405, 430),
-		Vector2(3770, 375 + float(dy[6])), Vector2(4140, 375 + float(dy[7])),
-	]
-	for pos in crystal_spots:
-		crystals.append({"pos":pos, "grande":false, "t":randf() * 6.0})
-	var segredo: Vector2 = Levels.MISSIONS[mission_idx]["segredo"]
-	crystals.append({"pos":segredo, "grande":true, "t":0.0})
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(f["semente"])
+	for g in grounds:
+		var x: float = g.position.x + 320.0
+		while x < g.position.x + g.size.x - 160.0 and x < respiro_x:
+			for k in 3:
+				crystals.append({"pos": Vector2(x + k * 62.0, GROUND_Y - 72.0),
+					"grande": false, "t": rng.randf() * 6.0})
+			x += 780.0
+	for i in range(grounds.size() - 1):
+		var fim: float = grounds[i].position.x + grounds[i].size.x
+		var ini: float = grounds[i + 1].position.x
+		if ini - fim > 40.0:
+			for k in 3:
+				var t := float(k + 1) / 4.0
+				crystals.append({"pos": Vector2(lerpf(fim, ini, t),
+					GROUND_Y - 84.0 - sin(t * PI) * 46.0),
+					"grande": false, "t": rng.randf() * 6.0})
+	for pr in plats_altas:
+		crystals.append({"pos": Vector2(pr.get_center().x, pr.position.y - 46.0),
+			"grande": false, "t": rng.randf() * 6.0})
+	# segredo: visivel desde o inicio, atras da grade; alavanca depois
+	var seg: Array = tpl["segredo"]
+	segredo_pos = Vector2(float(seg[0]), float(seg[1]))
+	grade_aberta = false
+	alavanca_pos = Vector2(float(tpl["alavanca"]), GROUND_Y)
+	alavanca_usada = false
+	portal_ativo = false
+	portal_cd = 0.0
+	crystals.append({"pos": segredo_pos, "grande": true, "t": 0.0})
 	crystals_total = crystals.size()
 	crystals_got = 0
 	secret_got = false
-	var boss_hp: float = Levels.MISSIONS[mission_idx]["boss_hp"]
-	boss = {"pos":Vector2(4120, GROUND_Y), "hp":boss_hp, "hp_max":boss_hp,
-		"vel":Vector2.ZERO, "t":0.0, "dir":-1, "ground":true, "hit_t":0.0,
-		"fase":"persegue", "ataque":"", "tele_t":0.0, "alvo_x":0.0, "enfureceu":false}
+	curou_na_fase = false
+	# checkpoints do template + respiro pre-chefao
+	checkpoints_fase.clear()
+	for cx in tpl["checkpoints"]:
+		checkpoints_fase.append(float(cx))
+	checkpoints_fase.append(respiro_x)
+	checkpoint_idx = -1
+	# placas: sala-aula do mundo/poder novo + respiro
+	placas.clear()
+	placas.append({"x": 300.0, "texto": _texto_placa_inicial(f)})
+	placas.append({"x": respiro_x - 40.0,
+		"texto": "Respiro: cure-se. O chefão " + str(f["boss"]).split(",")[0] + " espera adiante!"})
+	# chefao proprio da fase
+	var boss_hp: float = float(f["boss_hp"]) * (1.35 if modo_eclipse else 1.0)
+	boss = {"pos": Vector2(arena_x + 540.0, GROUND_Y), "hp": boss_hp, "hp_max": boss_hp,
+		"vel": Vector2.ZERO, "t": 0.0, "dir": -1, "ground": true, "hit_t": 0.0,
+		"fase": "persegue", "ataque": "", "tele_t": 0.0, "tele_total": 0.95,
+		"alvo_x": 0.0, "enfureceu": false, "padrao": f["padrao"], "padrao_i": 0,
+		"reforcos_usados": 0, "chuva_xs": [], "estado_t": 0.0}
 	boss_active = false
 	boss_defeated = false
 
+func _y_do_tipo(tipo: String) -> float:
+	if tipo == "bat":
+		return 290.0
+	if tipo == "ghost":
+		return 365.0
+	return GROUND_Y
+
+func _chao_em(x: float) -> bool:
+	for g in grounds:
+		if x > g.position.x + 10.0 and x < g.position.x + g.size.x - 10.0:
+			return true
+	return false
+
+func _texto_placa_inicial(f: Dictionary) -> String:
+	# sala-aula curta: poder novo (fase logo apos um marco), elemento do
+	# mundo na 1a fase dele, ou dica do chefe
+	var idx: int = int(f["idx"])
+	for i in Powers.LIST.size():
+		var req: int = int(Powers.LIST[i]["desbloqueio"])
+		if req >= 0 and idx == Levels.marco_do_mundo(req) + 1:
+			return "Poder novo: " + str(Powers.LIST[i]["nome"]) + " (tecla " 				+ str(Powers.LIST[i]["tecla"]) + ")! Teste nos inimigos daqui."
+	if int(f["pos"]) == 0:
+		match str(f["elemento"]):
+			"teia":
+				return "Teias no chão desaceleram você. Pule por cima!"
+			"telhado":
+				return "Use os telhados e plataformas: tem cristal e segredo no alto."
+			"runa":
+				return "Runas no chão são trampolins arcanos: pise e voe!"
+			"espinhos":
+				return "Cuidado: espinhos no chão machucam. Pule por cima!"
+			"gelo":
+				return "Gelo escorrega e o vento empurra. Luz espanta fantasma; gelo não!"
+			"lava":
+				return "Lava no chão queima! Pule por cima e não pare."
+	if idx == 0:
+		return "Ande, pule, mire e atire. A Luz (tecla 3) espanta aranha e fantasma!"
+	return "Chefão desta fase: " + str(f["boss"]).split(",")[0] + ". Observe o aviso vermelho!"
+
 func _spawn(tipo: String, x: float, y: float) -> void:
-	var base_hp: float = {"spider":40.0, "ghost":35.0, "bat":25.0, "knight":90.0}[tipo]
-	var hp: float = base_hp * float(Levels.MISSIONS[mission_idx]["escala_hp"])
-	enemies.append({"tipo":tipo, "pos":Vector2(x, y), "hp":hp, "hp_max":hp,
-		"t":randf() * 10.0, "dir":-1, "flee":0.0, "slow":0.0, "base_y":y, "hit_t":0.0})
+	var f: Dictionary = fase_atual()
+	var base_hp: float = {"spider": 40.0, "ghost": 35.0, "bat": 25.0, "knight": 90.0}[tipo]
+	var hp: float = base_hp * float(f["escala_hp"]) * (1.3 if modo_eclipse else 1.0)
+	# variante do mundo: tinta propria (identidade sem binario)
+	var tinta: Color = [Color(1, 1, 1), Color(1.1, 0.92, 0.85),
+		Color(0.88, 0.94, 1.15), Color(0.92, 1.12, 0.95),
+		Color(0.9, 1.05, 1.15), Color(1.15, 0.85, 0.85)][int(f["mundo"])]
+	enemies.append({"tipo": tipo, "pos": Vector2(x, y), "hp": hp, "hp_max": hp,
+		"t": randf() * 10.0, "dir": -1, "flee": 0.0, "slow": 0.0, "base_y": y,
+		"base_x": x, "hit_t": 0.0, "estado": "patrulha", "estado_t": 0.0,
+		"cd": randf_range(0.6, 1.6), "tinta": tinta, "kb": Vector2.ZERO})
 
 func start_game(missao: int = 0) -> void:
-	mission_idx = clampi(missao, 0, Levels.MISSIONS.size() - 1)
+	mission_idx = clampi(missao, 0, Levels.TOTAL_FASES - 1)
 	if mission_idx > unlocked:
-		_show_msg("Missão bloqueada! Complete a anterior.")
-		som.tocar("sem_municao")
+		_show_msg("Fase bloqueada! Complete a anterior.")
+		_som_extra("cadeado")
 		return
 	state = "play"
+	select_mundo = int(fase_atual()["mundo"])
+	_som_mundo(select_mundo) # transicao/banner: fora do gameplay quente
+	_som_intensidade(0)
+	select_foco = mission_idx
 	_apply_upgrades()
 	score = 0
 	lives = 3
@@ -343,8 +553,9 @@ func start_game(missao: int = 0) -> void:
 	boss_bar_t = 0.0
 	afterimages.clear()
 	trauma = 0.0
-	_banner(Levels.MISSIONS[mission_idx]["nome"],
-		"Chefão: " + Levels.MISSIONS[mission_idx]["boss"].split(",")[0])
+	var f: Dictionary = fase_atual()
+	_banner("Fase " + str(mission_idx + 1) + " · " + str(f["nome_curto"]),
+		str(f["mundo_nome"]) + " — Chefão: " + str(f["boss"]).split(",")[0])
 
 func _show_msg(t: String) -> void:
 	msg = t
@@ -359,6 +570,8 @@ func _popup(pos: Vector2, text: String, color: Color, size: int = 34) -> void:
 	popups.append({"pos":pos, "text":text, "color":color, "t":0.9, "size":size})
 
 func _burst(pos: Vector2, color: Color, n: int = 14, speed: float = 260.0) -> void:
+	if particles.size() > 420: # teto de performance (web)
+		particles = particles.slice(particles.size() - 300)
 	for i in n:
 		var a := randf() * TAU
 		particles.append({"pos":pos, "vel":Vector2(cos(a), sin(a)) * speed * randf_range(0.3, 1.0),
@@ -366,13 +579,44 @@ func _burst(pos: Vector2, color: Color, n: int = 14, speed: float = 260.0) -> vo
 
 func _shake(mag: float, dur: float = 0.25) -> void:
 	# trauma ao quadrado: evento pequeno mal mexe, evento grande explode
+	if bool(_op("reduzir_shake")):
+		mag *= 0.22
 	shake_mag = maxf(shake_mag, mag)
 	shake_t = maxf(shake_t, dur)
 	trauma = minf(1.0, maxf(trauma, mag / 13.0))
 
 func _hitstop(ms: int) -> void:
+	if bool(_op("reduzir_flash")):
+		ms = mini(ms, 30)
 	hitstop_until = Time.get_ticks_msec() + ms
 	Engine.time_scale = 0.08
+
+func _som_extra(nome: String, pitch: float = 1.0) -> void:
+	# efeitos novos do som.gd, protegidos por tem_efeito/has_method
+	if som.has_method("tem_efeito"):
+		if som.tem_efeito(nome):
+			som.tocar(nome, pitch)
+	elif som.has_method("tocar"):
+		som.tocar(nome, pitch)
+
+func _som_mundo(mundo: int) -> void:
+	# tema musical do mundo; gerar custa ~1s na 1a vez, por isso so
+	# chamamos em selecao/transicao/banner, nunca no meio do combate
+	if mundo == som_mundo_atual:
+		return
+	som_mundo_atual = mundo
+	if som.has_method("definir_mundo"):
+		som.definir_mundo(clampi(mundo, 0, 5))
+
+func _som_intensidade(nivel: int) -> void:
+	if som.has_method("definir_intensidade"):
+		som.definir_intensidade(nivel)
+
+func _aplicar_volumes() -> void:
+	if som.has_method("definir_volume_musica"):
+		som.definir_volume_musica(float(_op("volume_musica")))
+	if som.has_method("definir_volume_efeitos"):
+		som.definir_volume_efeitos(float(_op("volume_efeitos")))
 
 func _combo_mult() -> float:
 	return 1.0 + minf(float(combo) * 0.05, 2.0)
@@ -389,17 +633,28 @@ func _add_combo(n: int = 1) -> void:
 
 # ---------------- entrada ----------------
 func _mission_card_rect(i: int) -> Rect2:
-	var col := i % 3
-	var row := i / 3
-	return Rect2(46 + col * 364, 118 + row * 248, 348, 228)
+	# i = posicao dentro do mundo (0..12): grade 5x3 na pagina do mundo
+	var col := i % 5
+	var row := i / 5
+	return Rect2(56 + col * 212, 118 + row * 132, 196, 118)
+
+func _mundo_seta_rect(dir: int) -> Rect2:
+	return Rect2(56, 62, 64, 52) if dir < 0 else Rect2(VIEW_W - 120, 62, 64, 52)
+
+func _select_btn_rect(i: int) -> Rect2:
+	# botoes do rodape da selecao: 0 opcoes, 1 colecao, 2 titulo
+	return Rect2(56 + i * 196, VIEW_H - 62, 180, 46)
 
 func _hotbar_rect(i: int) -> Rect2:
+	var esc: float = clampf(float(_op("ui_escala")), 0.85, 1.3)
 	if touch_mode:
-		var passo := 56.0
-		var total_t := Powers.LIST.size() * passo
-		return Rect2((VIEW_W - total_t) / 2.0 + i * passo, 10.0, 52, 52)
-	var total := Powers.LIST.size() * 68.0
-	return Rect2((VIEW_W - total) / 2.0 + i * 68.0, VIEW_H - 84.0, 62, 62)
+		var passo_t := 56.0 * esc
+		var total_t := Powers.LIST.size() * passo_t
+		return Rect2((VIEW_W - total_t) / 2.0 + i * passo_t, 10.0, 52 * esc, 52 * esc)
+	var passo := 68.0 * esc
+	var total := Powers.LIST.size() * passo
+	return Rect2((VIEW_W - total) / 2.0 + i * passo, VIEW_H - 22.0 - 62.0 * esc,
+		62.0 * esc, 62.0 * esc)
 
 func _hotbar_slot_at(m: Vector2) -> int:
 	for i in Powers.LIST.size():
@@ -416,7 +671,7 @@ func _select_power(i: int) -> void:
 	else:
 		var req: int = Powers.LIST[i]["desbloqueio"]
 		_popup(p_pos + Vector2(0, -150),
-			Powers.LIST[i]["nome"] + ": vença a Missão " + str(req + 1),
+			Powers.LIST[i]["nome"] + ": vença o Mundo " + str(req + 1),
 			Color(0.85, 0.85, 1), 22)
 		som.tocar("sem_municao")
 
@@ -439,14 +694,39 @@ func _input(event: InputEvent) -> void:
 			return
 		if state == "title" and (k == KEY_ENTER or k == KEY_SPACE):
 			state = "select"
+			_som_mundo(select_mundo)
+			_som_intensidade(0)
 			return
 		if state == "select":
-			if k >= KEY_1 and k <= KEY_6:
-				start_game(k - KEY_1)
-				return
 			if k == KEY_ESCAPE:
 				state = "title"
-				return
+			elif k == KEY_LEFT:
+				_mudar_foco(-1)
+			elif k == KEY_RIGHT:
+				_mudar_foco(1)
+			elif k == KEY_UP:
+				_mudar_foco(-5)
+			elif k == KEY_DOWN:
+				_mudar_foco(5)
+			elif k == KEY_PAGEUP:
+				_mudar_mundo(-1)
+			elif k == KEY_PAGEDOWN:
+				_mudar_mundo(1)
+			elif k == KEY_ENTER or k == KEY_SPACE:
+				start_game(select_foco)
+			elif k == KEY_O:
+				opcoes_volta = "select"
+				state = "opcoes"
+				_som_extra("menu_abrir")
+			elif k == KEY_C:
+				opcoes_volta = "select"
+				state = "colecao"
+				_som_extra("menu_abrir")
+			return
+		if state in ["opcoes", "colecao"]:
+			if k == KEY_ESCAPE or k == KEY_ENTER:
+				state = opcoes_volta
+			return
 		if state == "win" and k == KEY_ENTER:
 			_after_win()
 			return
@@ -463,8 +743,10 @@ func _input(event: InputEvent) -> void:
 		if k == KEY_ESCAPE or k == KEY_P:
 			if state == "play":
 				state = "pause"
+				_som_extra("pausa")
 			elif state == "pause":
 				state = "play"
+				_som_extra("retomar")
 			return
 		if state == "play":
 			if k >= KEY_1 and k <= KEY_8:
@@ -481,6 +763,10 @@ func _input(event: InputEvent) -> void:
 			_cycle_power(-1)
 		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN and state == "play":
 			_cycle_power(1)
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP and state == "select":
+			_mudar_mundo(-1)
+		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN and state == "select":
+			_mudar_mundo(1)
 		if event.button_index == MOUSE_BUTTON_LEFT and not touch_mode:
 			_tap(get_global_mouse_position())
 	if event is InputEventScreenTouch:
@@ -489,6 +775,33 @@ func _input(event: InputEvent) -> void:
 		_handle_touch(event)
 	if event is InputEventScreenDrag:
 		_handle_drag(event)
+
+func _mudar_mundo(dir: int) -> void:
+	select_mundo = clampi(select_mundo + dir, 0, 5)
+	_som_mundo(select_mundo) # tela de selecao: pode gerar o tema aqui
+	_som_extra("selecao")
+	var ini: int = Levels.inicio_do_mundo(select_mundo)
+	var fim: int = Levels.marco_do_mundo(select_mundo)
+	select_foco = clampi(select_foco, ini, fim)
+	if select_foco < ini or select_foco > fim:
+		select_foco = ini
+	som.tocar("clique", 1.1, -6.0)
+
+func _mudar_foco(dir: int) -> void:
+	var ini: int = Levels.inicio_do_mundo(select_mundo)
+	var fim: int = Levels.marco_do_mundo(select_mundo)
+	select_foco = clampi(select_foco + dir, ini, fim)
+	_som_extra("selecao", 1.15)
+
+# botoes do titulo / pausa (retangulos compartilhados desenho+toque)
+func _title_btn_rect(i: int) -> Rect2:
+	return Rect2(426, 372 + i * 62, 300, 52)
+
+func _pause_btn_rect(i: int) -> Rect2:
+	return Rect2(426, 214 + i * 55, 300, 48)
+
+func _opcao_linha_rect(i: int) -> Rect2:
+	return Rect2(276, 110 + i * 40, 600, 37)
 
 func _tap(m: Vector2) -> void:
 	# clique/toque em menus e botoes (coordenadas de tela)
@@ -501,36 +814,86 @@ func _tap(m: Vector2) -> void:
 			if show_help:
 				show_help = false
 				return
-			if Rect2(426, 400, 300, 58).has_point(m):
-				som.tocar("clique")
+			if _title_btn_rect(0).has_point(m):
+				_som_extra("confirmar")
 				state = "select"
-			elif Rect2(426, 472, 300, 50).has_point(m):
+				_som_mundo(select_mundo)
+				_som_intensidade(0)
+			elif _title_btn_rect(1).has_point(m):
 				som.tocar("clique")
 				show_help = true
+			elif _title_btn_rect(2).has_point(m):
+				som.tocar("clique")
+				opcoes_volta = "title"
+				state = "opcoes"
+			elif _title_btn_rect(3).has_point(m):
+				som.tocar("clique")
+				opcoes_volta = "title"
+				state = "colecao"
 		"select":
-			for i in Levels.MISSIONS.size():
-				if _mission_card_rect(i).has_point(m):
-					select_foco = i
-					if i <= unlocked:
-						som.tocar("clique")
-						start_game(i)
-					else:
-						som.tocar("sem_municao")
-						_show_msg("Bloqueada! Vença a Missão " + str(i) + " primeiro.")
+			if _mundo_seta_rect(-1).has_point(m):
+				_mudar_mundo(-1)
+				return
+			if _mundo_seta_rect(1).has_point(m):
+				_mudar_mundo(1)
+				return
+			for b in 3:
+				if _select_btn_rect(b).has_point(m):
+					som.tocar("clique")
+					opcoes_volta = "select"
+					state = ["opcoes", "colecao", "title"][b]
 					return
+			var ini: int = Levels.inicio_do_mundo(select_mundo)
+			var quantas: int = int(Levels.MUNDOS[select_mundo]["fases"])
+			for pos in quantas:
+				if _mission_card_rect(pos).has_point(m):
+					var idx: int = ini + pos
+					if select_foco == idx or touch_mode:
+						select_foco = idx
+						if idx <= unlocked:
+							som.tocar("clique")
+							start_game(idx)
+						else:
+							_som_extra("cadeado")
+							_show_msg("Bloqueada! Vença a Fase " + str(idx) + " primeiro.")
+					else:
+						select_foco = idx
+						som.tocar("clique", 1.3, -8.0)
+					return
+		"opcoes":
+			_tap_opcoes(m)
+		"colecao":
+			if Rect2(426, VIEW_H - 68, 300, 50).has_point(m):
+				_som_extra("voltar")
+				state = opcoes_volta
 		"play":
 			var slot := _hotbar_slot_at(m)
 			if slot >= 0:
 				_select_power(slot)
 			elif _pause_rect().has_point(m):
 				state = "pause"
+				_som_extra("pausa")
 		"pause":
-			if Rect2(426, 300, 300, 54).has_point(m):
-				state = "play"
-			elif Rect2(426, 366, 300, 54).has_point(m):
-				state = "select"
+			for b in 5:
+				if _pause_btn_rect(b).has_point(m):
+					som.tocar("clique")
+					match b:
+						0:
+							state = "play"
+							_som_extra("retomar")
+						1:
+							opcoes_volta = "pause"
+							state = "opcoes"
+						2:
+							opcoes_volta = "pause"
+							state = "colecao"
+						3:
+							start_game(mission_idx)
+						4:
+							state = "select"
+					return
 		"win":
-			if Rect2(426, 470, 300, 56).has_point(m):
+			if Rect2(426, 482, 300, 52).has_point(m):
 				_after_win()
 		"over":
 			if Rect2(426, 400, 300, 56).has_point(m):
@@ -542,6 +905,79 @@ func _tap(m: Vector2) -> void:
 				if _upgrade_card_rect(i).has_point(m):
 					_pick_upgrade(i)
 					return
+
+const OPCOES_LINHAS := [
+	["ui_escala", "Tamanho da interface"],
+	["contraste", "Contraste alto"],
+	["reduzir_shake", "Reduzir tremida de tela"],
+	["reduzir_flash", "Reduzir flash"],
+	["touch_opacidade", "Toque: opacidade dos controles"],
+	["touch_tamanho", "Toque: tamanho dos controles"],
+	["touch_invertido", "Toque: lados invertidos"],
+	["mudo", "Som"],
+	["volume_musica", "Volume da música"],
+	["volume_efeitos", "Volume dos efeitos"],
+	["eclipse", "Modo Eclipse (NG+)"],
+]
+
+func _opcao_valor_texto(chave: String) -> String:
+	match chave:
+		"ui_escala", "touch_opacidade", "touch_tamanho":
+			return str(int(round(float(_op(chave)) * 100.0))) + "%"
+		"mudo":
+			return "OFF" if som.mudo else "ON"
+		"volume_musica", "volume_efeitos":
+			var db: float = float(_op(chave))
+			return "mudo" if db <= -24.0 else str(int(round((db + 24.0) / 24.0 * 100.0))) + "%"
+		"eclipse":
+			if not eclipse_liberado:
+				return "vença a Fase 76"
+			return "LIGADO" if modo_eclipse else "desligado"
+		_:
+			return "LIGADO" if bool(_op(chave)) else "desligado"
+
+func _ajustar_opcao(chave: String, dir: int) -> void:
+	match chave:
+		"ui_escala":
+			opcoes[chave] = clampf(float(_op(chave)) + dir * 0.15, 0.85, 1.3)
+		"touch_opacidade":
+			opcoes[chave] = clampf(float(_op(chave)) + dir * 0.2, 0.3, 1.0)
+		"touch_tamanho":
+			opcoes[chave] = clampf(float(_op(chave)) + dir * 0.15, 0.8, 1.45)
+		"touch_invertido":
+			opcoes[chave] = not bool(_op(chave))
+			_aplicar_layout_touch()
+		"mudo":
+			if som.has_method("definir_mudo"):
+				som.definir_mudo(not som.mudo)
+			else:
+				som.alternar_mudo()
+		"volume_musica", "volume_efeitos":
+			opcoes[chave] = clampf(float(_op(chave)) + dir * 4.0, -24.0, 0.0)
+			_aplicar_volumes()
+		"eclipse":
+			if eclipse_liberado:
+				modo_eclipse = not modo_eclipse
+				_show_msg("Modo Eclipse " + ("LIGADO: inimigos mais fortes, pontos x2!"
+					if modo_eclipse else "desligado."))
+			else:
+				som.tocar("sem_municao")
+				return
+		_:
+			opcoes[chave] = not bool(_op(chave))
+	som.tocar("clique", 1.2, -6.0)
+	_save()
+
+func _tap_opcoes(m: Vector2) -> void:
+	for i in OPCOES_LINHAS.size():
+		var r := _opcao_linha_rect(i)
+		if r.has_point(m):
+			var chave: String = OPCOES_LINHAS[i][0]
+			_ajustar_opcao(chave, -1 if m.x < r.get_center().x else 1)
+			return
+	if Rect2(426, VIEW_H - 68, 300, 50).has_point(m):
+		_som_extra("voltar")
+		state = opcoes_volta
 
 func _mute_rect() -> Rect2:
 	return Rect2(VIEW_W - 64, 16, 52, 52) if state == "title" or state == "select" \
@@ -567,20 +1003,23 @@ func _handle_touch(event: InputEventScreenTouch) -> void:
 			return
 		if _pause_rect().has_point(pos):
 			state = "pause"
+			_som_extra("pausa")
 			return
 		if _mute_rect().has_point(pos):
 			som.alternar_mudo()
 			_save()
 			return
-		if pos.distance_to(jump_btn) < 82.0:
+		if pos.distance_to(jump_btn) < 82.0 * float(_op("touch_tamanho")):
 			touch_jump_held = true
 			p_jump_buffer = 0.14
 			return
-		if pos.x < VIEW_W * 0.42 and joy_id == -1:
+		var lado_andar_esq: bool = not bool(_op("touch_invertido"))
+		var na_metade_andar: bool = (pos.x < VIEW_W * 0.42) == lado_andar_esq
+		if na_metade_andar and joy_id == -1:
 			joy_id = event.index
 			joy_center = pos
 			joy_knob = Vector2.ZERO
-		elif pos.x >= VIEW_W * 0.42 and aim_id == -1:
+		elif not na_metade_andar and aim_id == -1:
 			aim_id = event.index
 			aim_center = pos
 			aim_knob = Vector2.ZERO
@@ -589,13 +1028,13 @@ func _handle_touch(event: InputEventScreenTouch) -> void:
 			joy_id = -1
 			touch_move = 0.0
 			joy_knob = Vector2.ZERO
-			joy_center = Vector2(150, VIEW_H - 140)
+			_aplicar_layout_touch()
 		if event.index == aim_id:
 			aim_id = -1
 			touch_firing = false
 			aim_knob = Vector2.ZERO
-			aim_center = Vector2(VIEW_W - 150, VIEW_H - 140)
-		if pos.distance_to(jump_btn) < 96.0:
+			_aplicar_layout_touch()
+		if pos.distance_to(jump_btn) < 96.0 * float(_op("touch_tamanho")):
 			touch_jump_held = false
 
 func _handle_drag(event: InputEventScreenDrag) -> void:
@@ -603,13 +1042,14 @@ func _handle_drag(event: InputEventScreenDrag) -> void:
 		return
 	if event.index == joy_id:
 		var d: Vector2 = event.position - joy_center
-		joy_knob = d.limit_length(58.0)
-		touch_move = clampf(d.x / 58.0, -1.0, 1.0)
+		var lim: float = 58.0 * float(_op("touch_tamanho"))
+		joy_knob = d.limit_length(lim)
+		touch_move = clampf(d.x / lim, -1.0, 1.0)
 		if absf(touch_move) < 0.18:
 			touch_move = 0.0
 	elif event.index == aim_id:
 		var d2: Vector2 = event.position - aim_center
-		aim_knob = d2.limit_length(58.0)
+		aim_knob = d2.limit_length(58.0 * float(_op("touch_tamanho")))
 		if d2.length() > 16.0:
 			touch_aim = d2.normalized()
 			touch_firing = d2.length() > 26.0
@@ -681,7 +1121,7 @@ func _process(delta: float) -> void:
 		_update_shots(delta)
 		_update_boss(delta)
 		_update_pickups()
-	camera_x = clamp(p_pos.x - VIEW_W * 0.42, 0.0, WORLD_W - VIEW_W)
+	camera_x = clamp(p_pos.x - VIEW_W * 0.42, 0.0, maxf(0.0, world_w - VIEW_W))
 	for arr in [particles, popups, beams]:
 		for i in range(arr.size() - 1, -1, -1):
 			arr[i]["t"] -= delta
@@ -715,6 +1155,13 @@ func _jump_held() -> bool:
 	return Input.is_key_pressed(KEY_SPACE) or Input.is_key_pressed(KEY_W) \
 		or Input.is_key_pressed(KEY_UP) or touch_jump_held
 
+func _em_zona(tipo: String) -> bool:
+	for z in zonas:
+		if z["tipo"] == tipo and p_pos.x > float(z["x"]) \
+				and p_pos.x < float(z["x"]) + float(z["w"]):
+			return true
+	return false
+
 func _update_player(delta: float) -> void:
 	p_anim += delta
 	p_shoot_cd -= delta
@@ -733,14 +1180,17 @@ func _update_player(delta: float) -> void:
 	p_crouch = (Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)) \
 		and p_ground and flying <= 0.0
 	var speed: float = (340.0 if not p_crouch else 0.0) * (1.0 + 0.12 * _up("velocidade"))
-	var gelo: bool = mission_idx == 4 and p_ground and flying <= 0.0
+	var elemento: String = str(fase_atual()["elemento"])
+	if elemento == "teia" and p_ground and _em_zona("teia"):
+		speed *= 0.45 # teia da floresta gruda nos pes
+	var gelo: bool = elemento == "gelo" and p_ground and flying <= 0.0
 	var accel: float = 520.0 if gelo else (2700.0 if p_ground else 1700.0)
 	var fric: float = 320.0 if gelo else (3200.0 if p_ground else 260.0)
 	if move != 0.0:
 		p_vel.x = move_toward(p_vel.x, move * speed, accel * delta)
 	else:
 		p_vel.x = move_toward(p_vel.x, 0.0, fric * delta)
-	if mission_idx == 4:
+	if elemento == "gelo":
 		var vento: float = sin(time * 0.7) * 130.0 + sin(time * 2.3) * 45.0
 		p_vel.x += vento * (0.35 if p_ground else 1.0) * delta
 		if int(time * 14.0) % 3 == 0:
@@ -749,6 +1199,11 @@ func _update_player(delta: float) -> void:
 				"color":Color(0.9, 0.96, 1.0, 0.8), "r":2.4})
 	if move != 0.0:
 		p_facing = int(sign(move))
+	if p_ground and abs(p_vel.x) > 300.0 and int(time * 12.0) % 2 == 0:
+		afterimages.append({"pos": p_pos, "frame": "mage_run1",
+			"flip": p_facing < 0, "t": 0.22, "cor": Color(0.55, 0.7, 1, 0.22)})
+	if p_ground and abs(p_vel.x) > 240.0 and int(time * 7.0) != int((time - delta) * 7.0):
+		_som_extra("passo", randf_range(0.92, 1.08))
 	if (p_ground and abs(p_vel.x) > 200.0 and int(time * 24.0) % 2 == 0) or flying > 0.0:
 		particles.append({"pos":p_pos + Vector2(-p_facing * 30, -randf_range(60, 120)),
 			"vel":Vector2(-p_vel.x * 0.25, randf_range(-16, 26)), "t":0.42,
@@ -797,13 +1252,13 @@ func _update_player(delta: float) -> void:
 				p_squash = -0.6
 				afterimages.append({"pos":p_pos, "frame":"mage_jump",
 					"flip":p_facing < 0, "t":0.32, "cor":Color(0.55, 0.85, 1, 0.4)})
-				som.tocar("pulo_duplo", 1.0, -4.0)
+				_som_extra("dash")
 				_burst(p_pos + Vector2(0, -6), Color(0.7, 0.9, 1.0), 16, 220.0)
 	var old_feet := p_pos.y
 	var fall_speed: float = p_vel.y
 	p_pos += (p_vel + p_kb) * delta
 	p_kb = p_kb.move_toward(Vector2.ZERO, 2400.0 * delta)
-	p_pos.x = clamp(p_pos.x, 40.0, WORLD_W - 40.0)
+	p_pos.x = clamp(p_pos.x, 40.0, world_w - 40.0)
 	p_pos.y = min(p_pos.y, VIEW_H + 200.0)
 	var was_ground := p_ground
 	p_ground = false
@@ -848,6 +1303,7 @@ func _update_player(delta: float) -> void:
 	if p_ground:
 		p_jumps = 0
 		if not was_ground and fall_speed > 520.0:
+			_som_extra("aterrissagem")
 			p_squash = clampf(fall_speed / 1100.0, 0.35, 0.8) # achata no pouso
 			_burst(p_pos, Color(0.85, 0.86, 0.95, 0.85), 12, 190.0)
 	if was_ground and not p_ground and p_vel.y >= 0.0:
@@ -857,13 +1313,79 @@ func _update_player(delta: float) -> void:
 		if state == "play":
 			p_pos = checkpoint
 			p_vel = Vector2.ZERO
-	for cx in [1500.0, 3000.0, 3550.0]:
-		if p_pos.x > cx and checkpoint.x < cx:
+	for ci in checkpoints_fase.size():
+		var cx: float = checkpoints_fase[ci]
+		if p_pos.x > cx and ci > checkpoint_idx:
+			checkpoint_idx = ci
 			checkpoint = Vector2(cx, GROUND_Y)
-			p_hp = minf(p_hp_max, p_hp + 20.0)
+			var respiro: bool = ci == checkpoints_fase.size() - 1
+			p_hp = minf(p_hp_max, p_hp + (45.0 if respiro else 20.0))
 			som.tocar("checkpoint")
-			_show_msg("Checkpoint! +20 de vida")
+			if respiro:
+				_som_intensidade(0)
+				_som_extra("cura")
+			_show_msg("Respiro! Fogueira acesa, +45 de vida" if respiro
+				else "Checkpoint! +20 de vida")
 			_burst(p_pos + Vector2(0, -70), Color(0.55, 1, 0.7), 18, 240.0)
+	# zonas perigosas/trampolim do elemento do mundo
+	if p_ground and flying <= 0.0:
+		if _em_zona("runa"):
+			p_vel.y = -1120.0
+			p_ground = false
+			p_squash = -0.7
+			som.tocar("pulo_duplo", 1.15)
+			_popup(p_pos + Vector2(0, -150), "RUNA!", COR_CIANO, 30)
+			_burst(p_pos, COR_CIANO, 20, 300.0)
+		elif _em_zona("espinhos"):
+			_hurt(12.0)
+		elif _em_zona("lava"):
+			_hurt(14.0)
+	# ondas roteirizadas: surgem a frente ao cruzar o gatilho (sem trava)
+	if not boss_active:
+		for o in ondas:
+			if not o["feita"] and p_pos.x > float(o["gatilho"]):
+				o["feita"] = true
+				var mix_o: Array = fase_atual()["inimigos"]
+				for k in int(o["quantos"]):
+					if enemies.size() >= 14:
+						break
+					var tipo_o: String = mix_o[(k + int(o["gatilho"]) / 100) % mix_o.size()]
+					var sx: float = clampf(p_pos.x + float(o["dx"]) + k * 130.0,
+						80.0, respiro_x - 200.0)
+					_spawn(tipo_o, sx, _y_do_tipo(tipo_o))
+					_burst(Vector2(sx, GROUND_Y - 50), Color(0.75, 0.6, 1), 12, 220.0)
+				_som_intensidade(1)
+				if int(o["quantos"]) >= 3:
+					_popup(p_pos + Vector2(260, -210), "EMBOSCADA!", Color(1, 0.6, 0.5), 36)
+					som.tocar("telegrafo", 0.8, -4.0)
+	# alavanca abre a grade do segredo e acende o portal de retorno
+	portal_cd = maxf(0.0, portal_cd - delta)
+	if not alavanca_usada and absf(p_pos.x - alavanca_pos.x) < 62.0 and p_ground:
+		alavanca_usada = true
+		grade_aberta = true
+		portal_ativo = true
+		portal_pos = alavanca_pos + Vector2(120, 0)
+		portal_destino = Vector2(segredo_pos.x + 70.0,
+			minf(segredo_pos.y + 60.0, GROUND_Y))
+		portal_cd = 1.2
+		som.tocar("desbloqueio", 0.9)
+		_som_extra("alavanca")
+		_show_msg("A grade do segredo abriu! Entre no portal roxo.")
+		_popup(alavanca_pos + Vector2(0, -170), "GRADE ABERTA!", COR_CIANO, 34)
+	if portal_ativo and portal_cd <= 0.0 \
+			and (p_pos + Vector2(0, -55)).distance_to(portal_pos + Vector2(0, -70)) < 58.0:
+		p_pos = portal_destino
+		p_vel = Vector2.ZERO
+		camera_x = clamp(p_pos.x - VIEW_W * 0.42, 0.0, maxf(0.0, world_w - VIEW_W))
+		portal_cd = 1.5
+		som.tocar("vassoura", 1.3)
+		_som_extra("portal")
+		_burst(p_pos + Vector2(0, -60), Color(0.75, 0.55, 1), 30, 340.0)
+		# portal de volta: do segredo para a alavanca (e vice-versa)
+		var volta := portal_pos
+		portal_pos = portal_destino + Vector2(-70, 0) \
+			if portal_destino.y >= GROUND_Y - 4.0 else portal_destino + Vector2(0, 0)
+		portal_destino = volta + Vector2(-120, 0)
 	# atirar
 	if p_shoot_cd <= 0.0 and not p_crouch:
 		if touch_mode:
@@ -880,13 +1402,14 @@ func _update_player(delta: float) -> void:
 				if dir.length() < 8.0:
 					dir = Vector2(p_facing, 0)
 				_shoot(dir.normalized())
-	if p_pos.x > 3620.0 and not boss_active and not boss_defeated:
+	if p_pos.x > arena_x and not boss_active and not boss_defeated:
 		boss_active = true
 		boss_bar_t = 0.0
 		boss_ghost = float(boss["hp"])
+		_som_intensidade(2)
 		som.tocar("chefao")
 		_shake(7.0, 0.4)
-		_banner(Levels.MISSIONS[mission_idx]["boss"].to_upper(),
+		_banner(str(fase_atual()["boss"]).to_upper(),
 			"Observe o aviso vermelho e desvie!")
 
 func _mira_assistida(dir: Vector2) -> Vector2:
@@ -962,7 +1485,7 @@ func _shoot(dir: Vector2) -> void:
 			if boss_active and boss["pos"].distance_to(p_pos) < raio_nova + 40.0:
 				_damage_boss(dano * (1.0 + 0.5 * _up("nova")))
 		"granada":
-			som.tocar("tiro", 0.7)
+			_som_extra("granada")
 			shots.append({"pos":origin, "vel":dir * pw["vel"] + Vector2(0, -330),
 				"tipo":"granada", "dano":dano, "cor":pw["cor"], "t":2.6,
 				"grav":1250.0, "quiques":1})
@@ -1004,7 +1527,7 @@ func _damage_enemy(e: Dictionary, dano_base: float, dir: Vector2) -> void:
 		corpses.append({"tipo":e["tipo"], "pos":e["pos"],
 			"vel":dir * 460.0 + Vector2(0, -430.0), "rot":0.0,
 			"spin":randf_range(-7.0, 7.0), "t":1.5, "dir":e["dir"]})
-		var pontos := int(round(100.0 * _combo_mult()))
+		var pontos := int(round(100.0 * _combo_mult() * (2.0 if modo_eclipse else 1.0)))
 		score += pontos
 		special_meter = min(100.0, special_meter + 10.0)
 		som.tocar("morte_inimigo", 1.0, -3.0)
@@ -1036,6 +1559,7 @@ func _damage_boss(dano_base: float) -> void:
 		som.tocar("chefao", 1.25)
 		_shake(8.0, 0.4)
 		_popup(boss["pos"] + Vector2(0, -250), "O CHEFÃO ENFURECEU!", Color(1, 0.45, 0.45), 36)
+		_som_extra("furia")
 		_burst(boss["pos"] + Vector2(0, -80), Color(1, 0.4, 0.4), 40, 420.0)
 	if boss["hp"] <= 0.0:
 		_win_mission()
@@ -1043,40 +1567,77 @@ func _damage_boss(dano_base: float) -> void:
 func _win_mission() -> void:
 	boss_defeated = true
 	boss_active = false
-	score += int(round(2000.0 * _combo_mult()))
+	_som_intensidade(0)
+	_som_extra("chefao_derrotado")
+	score += int(round(2000.0 * _combo_mult() * (2.0 if modo_eclipse else 1.0)))
 	som.tocar("explosao")
 	som.tocar("vitoria")
 	_shake(13.0, 0.55)
 	_hitstop(110)
 	_burst(boss["pos"] + Vector2(0, -70), Color(1, 0.85, 0.3), 110, 580.0)
 	_burst(boss["pos"] + Vector2(0, -70), Color(0.8, 0.6, 1), 60, 420.0)
-	# estrelas: 1 por vencer, +1 rapido/sem morrer muito, +1 coletando bem
+	var f: Dictionary = fase_atual()
 	win_stars = 1
-	var par: float = Levels.MISSIONS[mission_idx]["tempo_par"]
+	var par: float = float(f["tempo_par"])
 	win_rapido = mission_time <= par and deaths <= 1
 	win_coleta = crystals_total > 0 and float(crystals_got) / float(crystals_total) >= 0.7
 	if win_rapido:
 		win_stars += 1
 	if win_coleta:
 		win_stars += 1
-	first_clear = stars[mission_idx] == 0
-	stars[mission_idx] = maxi(stars[mission_idx], win_stars)
-	best_score[mission_idx] = maxi(best_score[mission_idx], score)
+	first_clear = int(stars[mission_idx]) == 0
+	stars[mission_idx] = maxi(int(stars[mission_idx]), win_stars)
+	best_score[mission_idx] = maxi(int(best_score[mission_idx]), score)
+	recorde_tempo_novo = float(best_time[mission_idx]) <= 0.0 \
+		or mission_time < float(best_time[mission_idx])
+	if recorde_tempo_novo:
+		best_time[mission_idx] = mission_time
+	if secret_got:
+		segredos[mission_idx] = true
+	# desafio opcional da fase
+	desafio_ok = false
+	match str(f["desafio"]):
+		"sem_morrer":
+			desafio_ok = deaths == 0
+		"combo20":
+			desafio_ok = combo_best >= 20
+		"segredo":
+			desafio_ok = secret_got
+		"rapido":
+			desafio_ok = mission_time <= par
+		"sem_cura":
+			desafio_ok = not curou_na_fase
+	if desafio_ok:
+		desafios_done[mission_idx] = true
 	unlocked_now = ""
-	if mission_idx == unlocked and mission_idx < 5:
+	if mission_idx == unlocked and mission_idx < Levels.TOTAL_FASES - 1:
 		unlocked = mission_idx + 1
-		unlocked_now = "Nova missão liberada: " + Levels.MISSIONS[unlocked]["nome"].split(" - ")[1]
-		for i in Powers.LIST.size():
-			if int(Powers.LIST[i]["desbloqueio"]) == mission_idx:
-				unlocked_now += "\nNovo poder: " + Powers.LIST[i]["nome"] + " (tecla " + Powers.LIST[i]["tecla"] + ")"
-		som.tocar("desbloqueio")
+		var prox: Dictionary = fases[unlocked]
+		unlocked_now = "Nova fase liberada: " + str(unlocked + 1) + " · " + str(prox["nome_curto"])
+		if bool(f["marco"]):
+			unlocked_now += "
+Mundo vencido! " + str(f["mundo_nome"]) + " está livre."
+			for i in Powers.LIST.size():
+				if int(Powers.LIST[i]["desbloqueio"]) == int(f["mundo"]):
+					unlocked_now += "
+Novo poder: " + str(Powers.LIST[i]["nome"]) \
+						+ " (tecla " + str(Powers.LIST[i]["tecla"]) + ")"
+		_som_extra("mundo_desbloqueado" if bool(f["marco"]) else "missao_desbloqueada")
+		if bool(f["marco"]):
+			_som_extra("poder_novo")
+	if mission_idx == Levels.TOTAL_FASES - 1 and not eclipse_liberado:
+		eclipse_liberado = true
+		unlocked_now = "VOCÊ VENCEU O ECLIPSE!
+Modo Eclipse (NG+) liberado nas Opções."
+		som.tocar("desbloqueio", 0.8)
+	_som_extra("estrela", 0.9 + win_stars * 0.12)
 	_save()
 	msg_t = 0.0
 	state = "win"
 
 func _after_win() -> void:
 	som.tocar("clique")
-	if first_clear:
+	if first_clear and bool(fase_atual()["marco"]):
 		# 1 ofensiva + 1 mobilidade/defesa + 1 livre; nunca NOVA antes de
 		# a NOVA desbloquear (carta morta nao entra)
 		var nova_ok: bool = _power_unlocked(7)
@@ -1096,6 +1657,7 @@ func _after_win() -> void:
 		resto.shuffle()
 		upgrade_choices.append(resto[0])
 		upgrade_choices.shuffle()
+		_som_extra("carta")
 		state = "upgrade"
 	else:
 		state = "select"
@@ -1107,7 +1669,7 @@ func _pick_upgrade(i: int) -> void:
 	upgrades[id] = _up(id) + 1
 	_apply_upgrades()
 	_save()
-	som.tocar("desbloqueio")
+	_som_extra("carta_rara")
 	_show_msg("Melhoria adquirida: " + upgrade_choices[i]["nome"])
 	state = "select"
 
@@ -1116,7 +1678,7 @@ func _hurt(dano: float, ignore_invuln: bool = false) -> void:
 		return
 	if p_invuln > 0.0 and not ignore_invuln:
 		return
-	p_hp -= dano
+	p_hp -= dano * (1.25 if modo_eclipse and not ignore_invuln else 1.0)
 	hp_ghost_t = 0.0
 	p_squash = 0.65
 	p_invuln = 1.0
@@ -1132,6 +1694,7 @@ func _hurt(dano: float, ignore_invuln: bool = false) -> void:
 		deaths += 1
 		if lives < 0:
 			som.tocar("derrota")
+			_som_intensidade(0)
 			state = "over"
 		else:
 			p_hp = p_hp_max
@@ -1140,7 +1703,9 @@ func _hurt(dano: float, ignore_invuln: bool = false) -> void:
 			_show_msg("Você caiu! Vidas restantes: " + str(lives))
 
 func _update_enemies(delta: float) -> void:
-	var vel_mult: float = Levels.MISSIONS[mission_idx]["escala_vel"]
+	# identidade por tipo: aranha patrulha e salta, morcego mergulha,
+	# fantasma some e reaparece perto, cavaleiro avanca de escudo e investe
+	var vel_mult: float = float(fase_atual()["escala_vel"])
 	for i in range(enemies.size() - 1, -1, -1):
 		var e: Dictionary = enemies[i]
 		if e.get("morto", false):
@@ -1150,6 +1715,8 @@ func _update_enemies(delta: float) -> void:
 		e["hit_t"] -= delta
 		e["flee"] -= delta
 		e["slow"] -= delta
+		e["cd"] = float(e.get("cd", 0.0)) - delta
+		e["estado_t"] = float(e.get("estado_t", 0.0)) - delta
 		var to_player: float = p_pos.x - e["pos"].x
 		var dist: float = abs(to_player)
 		var dir_sign := 1 if to_player > 0 else -1
@@ -1159,33 +1726,100 @@ func _update_enemies(delta: float) -> void:
 		var sp: float = vel_mult
 		if e["slow"] > 0.0:
 			sp *= 0.35
+		var estado: String = str(e.get("estado", "patrulha"))
 		match e["tipo"]:
 			"spider":
-				if dist < 620.0 or e["flee"] > 0.0:
-					e["pos"].x += dir_sign * (150.0 if e["flee"] > 0.0 else 105.0) * sp * delta
-				e["pos"].y = GROUND_Y
+				if estado == "preparo": # abaixa e treme: aviso do salto
+					if e["estado_t"] <= 0.0:
+						e["estado"] = "salto"
+						e["estado_t"] = 0.42
+						e["kb"] = Vector2(dir_sign * 430.0, -260.0)
+				elif estado == "salto":
+					if e["estado_t"] <= 0.0:
+						e["estado"] = "patrulha"
+						e["cd"] = randf_range(1.2, 2.0)
+				elif e["flee"] > 0.0:
+					e["pos"].x += dir_sign * 165.0 * sp * delta
+				elif dist < 430.0:
+					e["pos"].x += dir_sign * 112.0 * sp * delta
+					if estado == "patrulha" and dist > 170.0 and dist < 330.0 and e["cd"] <= 0.0:
+						e["estado"] = "preparo"
+						e["estado_t"] = 0.38
+				else: # patrulha em volta do ponto de origem
+					var alvo_p: float = float(e["base_x"]) + sin(e["t"] * 0.55) * 95.0
+					e["pos"].x = move_toward(e["pos"].x, alvo_p, 52.0 * delta)
+					e["dir"] = 1 if alvo_p > e["pos"].x else -1
+				e["pos"].y = minf(e["pos"].y + 900.0 * delta, GROUND_Y) \
+					if estado == "salto" else GROUND_Y
 			"knight":
-				if dist < 560.0 and dist > 90.0:
-					e["pos"].x += dir_sign * 78.0 * sp * delta
+				if estado == "preparo": # escudo erguido, pe raspando
+					if e["estado_t"] <= 0.0:
+						e["estado"] = "investida"
+						e["estado_t"] = 0.5
+						som.tocar("telegrafo", 1.6, -10.0)
+				elif estado == "investida":
+					e["pos"].x += dir_sign * 330.0 * sp * delta
+					if e["estado_t"] <= 0.0:
+						e["estado"] = "patrulha"
+						e["cd"] = randf_range(1.6, 2.6)
+				elif dist < 560.0 and dist > 90.0:
+					e["pos"].x += dir_sign * 82.0 * sp * delta
+					if estado == "patrulha" and dist < 300.0 and e["cd"] <= 0.0 and e["flee"] <= 0.0:
+						e["estado"] = "preparo"
+						e["estado_t"] = 0.45
 				e["pos"].y = GROUND_Y
 			"ghost":
-				var target := p_pos + Vector2(0, -70)
-				var d: Vector2 = target - (e["pos"] + Vector2(0, -40))
-				if d.length() < 640.0:
-					var v: Vector2 = d.normalized() * (-150.0 if e["flee"] > 0.0 else 82.0) * sp
-					e["pos"] += v * delta
-				e["pos"].y += sin(e["t"] * 3.0) * 22.0 * delta
+				if estado == "sumindo":
+					if e["estado_t"] <= 0.0:
+						# reaparece a uma distancia justa (nunca em cima)
+						var lado := -1.0 if p_pos.x > e["pos"].x else 1.0
+						e["pos"] = Vector2(clampf(p_pos.x + lado * 300.0, 80.0, world_w - 80.0),
+							p_pos.y - 120.0)
+						e["estado"] = "patrulha"
+						e["cd"] = randf_range(2.4, 3.6)
+						_burst(e["pos"] + Vector2(0, -40), Color(0.8, 0.85, 1, 0.7), 12, 180.0)
+				else:
+					var target := p_pos + Vector2(0, -70)
+					var d: Vector2 = target - (e["pos"] + Vector2(0, -40))
+					if d.length() < 640.0:
+						var v: Vector2 = d.normalized() * (-165.0 if e["flee"] > 0.0 else 88.0) * sp
+						e["pos"] += v * delta
+					e["pos"].y += sin(e["t"] * 3.0) * 22.0 * delta
+					if estado == "patrulha" and dist > 380.0 and dist < 700.0 and e["cd"] <= 0.0 and e["flee"] <= 0.0:
+						e["estado"] = "sumindo"
+						e["estado_t"] = 0.55
 			"bat":
-				if dist < 640.0:
+				if estado == "mergulho":
+					var alvo_m := p_pos + Vector2(0, -60)
+					e["pos"] += (alvo_m - (e["pos"] + Vector2(0, -30))).normalized() \
+						* 330.0 * sp * delta
+					if e["estado_t"] <= 0.0:
+						e["estado"] = "volta"
+						e["estado_t"] = 0.8
+				elif estado == "volta":
+					e["pos"].y = move_toward(e["pos"].y, float(e["base_y"]), 240.0 * delta)
+					e["pos"].x += dir_sign * 90.0 * sp * delta
+					if e["estado_t"] <= 0.0:
+						e["estado"] = "patrulha"
+						e["cd"] = randf_range(1.4, 2.4)
+				elif dist < 640.0:
 					e["pos"].x += dir_sign * 150.0 * sp * delta
-					e["pos"].y = e["base_y"] + sin(e["t"] * 5.0) * 46.0
+					e["pos"].y = float(e["base_y"]) + sin(e["t"] * 5.0) * 46.0
+					if estado == "patrulha" and dist < 330.0 and e["cd"] <= 0.0 and e["flee"] <= 0.0:
+						e["estado"] = "preparo"
+						e["estado_t"] = 0.32
+				if estado == "preparo":
+					e["pos"].y = move_toward(e["pos"].y, float(e["base_y"]) - 40.0, 200.0 * delta)
+					if e["estado_t"] <= 0.0:
+						e["estado"] = "mergulho"
+						e["estado_t"] = 0.62
 		var kb: Vector2 = e.get("kb", Vector2.ZERO)
 		if kb.length() > 4.0:
 			e["pos"] += kb * delta
 			e["kb"] = kb.move_toward(Vector2.ZERO, 1500.0 * delta)
-			if e["tipo"] in ["spider", "knight"]:
+			if e["tipo"] in ["spider", "knight"] and str(e.get("estado", "")) != "salto":
 				e["pos"].y = min(e["pos"].y, GROUND_Y)
-		e["pos"].x = clamp(e["pos"].x, 60.0, WORLD_W - 60.0)
+		e["pos"].x = clamp(e["pos"].x, 60.0, world_w - 60.0)
 		if (e["pos"] + Vector2(0, -34)).distance_to(p_pos + Vector2(0, -50)) < 58.0:
 			_hurt(14.0)
 
@@ -1218,7 +1852,7 @@ func _update_shots(delta: float) -> void:
 					# escudo do cavaleiro barra tiro vindo da frente: BLOQUEIO!
 					if e["tipo"] == "knight" and s["vel"].x * e["dir"] < 0.0 and abs(s["vel"].y) < 420.0:
 						_popup(e["pos"] + Vector2(0, -150), "BLOQUEIO", Color(0.65, 0.9, 1.0), 40)
-						som.tocar("bloqueio")
+						_som_extra("escudo")
 						_burst(s["pos"], Color(0.8, 0.92, 1.0), 12, 300.0)
 					else:
 						if s["tipo"] == "gelo":
@@ -1241,9 +1875,20 @@ func _update_shots(delta: float) -> void:
 	for i in range(enemy_shots.size() - 1, -1, -1):
 		var s: Dictionary = enemy_shots[i]
 		s["t"] -= delta
-		s["vel"].y += 500.0 * delta
+		s["vel"].y += float(s.get("grav", 500.0)) * delta
 		s["pos"] += s["vel"] * delta
-		if s["pos"].distance_to(p_pos + Vector2(0, -55)) < 42.0:
+		var tipo_tiro: String = str(s.get("tipo", "cuspe"))
+		var acertou := false
+		if tipo_tiro == "onda":
+			s["pos"].y = GROUND_Y - 20.0
+			acertou = p_ground and absf(s["pos"].x - p_pos.x) < 52.0
+			if int(time * 20.0) % 2 == 0:
+				particles.append({"pos": s["pos"] + Vector2(0, -8),
+					"vel": Vector2(-s["vel"].x * 0.2, -120.0), "t": 0.4,
+					"color": Color(1, 0.5, 0.25, 0.8), "r": 4.0})
+		else:
+			acertou = s["pos"].distance_to(p_pos + Vector2(0, -55)) < 42.0
+		if acertou:
 			_hurt(16.0)
 			enemy_shots.remove_at(i)
 		elif s["t"] <= 0.0 or s["pos"].y > GROUND_Y + 20.0:
@@ -1265,6 +1910,7 @@ func _update_boss(delta: float) -> void:
 	if not boss_active:
 		return
 	boss["hit_t"] -= delta
+	boss["estado_t"] = float(boss.get("estado_t", 0.0)) + delta
 	var enfurecido: bool = boss["enfureceu"]
 	boss["dir"] = 1 if p_pos.x > boss["pos"].x else -1
 	match boss["fase"]:
@@ -1274,21 +1920,31 @@ func _update_boss(delta: float) -> void:
 				boss["t"] += delta
 				if boss["t"] > (1.7 if enfurecido else 2.6):
 					boss["t"] = 0.0
-					# escolhe o ataque e AVISA antes (telegrafo)
-					var opcoes := ["salto", "cuspe", "reforcos", "investida"]
-					boss["ataque"] = opcoes[randi() % opcoes.size()]
+					# padrao proprio do chefe: ciclo fixo de movimentos,
+					# sempre com telegrafo antes (furia acelera, nao troca)
+					var padrao: Array = boss.get("padrao", ["salto", "cuspe"])
+					var atk: String = str(padrao[int(boss["padrao_i"]) % padrao.size()])
+					boss["padrao_i"] = int(boss["padrao_i"]) + 1
+					if atk == "reforcos" and int(boss["reforcos_usados"]) >= (3 if enfurecido else 2):
+						atk = "cuspe" # reforcos limitados
+					boss["ataque"] = atk
 					boss["fase"] = "telegrafo"
+					boss["estado_t"] = 0.0
 					boss["tele_t"] = 0.75 if enfurecido else 0.95
 					boss["tele_total"] = boss["tele_t"]
 					boss["alvo_x"] = p_pos.x
+					if atk == "chuva":
+						var xs: Array = []
+						for k in 5:
+							xs.append(clampf(p_pos.x + (k - 2) * 150.0, arena_x + 40.0, world_w - 80.0))
+						boss["chuva_xs"] = xs
 					som.tocar("telegrafo")
 			else:
 				_boss_air(delta)
 		"telegrafo":
-			# parado, tremendo e mostrando onde vai bater: da pra fugir!
 			boss["tele_t"] -= delta
-			if boss["ataque"] == "salto":
-				boss["alvo_x"] = lerpf(boss["alvo_x"], p_pos.x, delta * 1.6)
+			if boss["ataque"] in ["salto", "teleporte"]:
+				boss["alvo_x"] = lerpf(float(boss["alvo_x"]), p_pos.x, delta * 1.6)
 			if boss["tele_t"] <= 0.0:
 				_boss_attack()
 		"ataque":
@@ -1301,7 +1957,8 @@ func _update_boss(delta: float) -> void:
 			if boss["t"] <= 0.0:
 				boss["fase"] = "persegue"
 				boss["t"] = 0.0
-	boss["pos"].x = clamp(boss["pos"].x, 3560.0, WORLD_W - 120.0)
+				boss["estado_t"] = 0.0
+	boss["pos"].x = clamp(boss["pos"].x, arena_x - 80.0, world_w - 120.0)
 	if (boss["pos"] + Vector2(0, -60)).distance_to(p_pos + Vector2(0, -50)) < 105.0:
 		_hurt(20.0)
 
@@ -1319,16 +1976,18 @@ func _boss_air(delta: float) -> void:
 
 func _boss_recuperacao() -> void:
 	boss["fase"] = "recuperacao"
+	boss["estado_t"] = 0.0
 	boss["t"] = 0.9
 	_popup(boss["pos"] + Vector2(0, -235), "ABERTO!", COR_OURO, 38)
-	som.tocar("desbloqueio", 1.4, -8.0)
+	_som_extra("aberto")
 
 func _boss_attack() -> void:
 	var enfurecido: bool = boss["enfureceu"]
 	boss["fase"] = "ataque"
+	boss["estado_t"] = 0.0
 	match boss["ataque"]:
 		"salto":
-			var dx: float = clampf(boss["alvo_x"] - boss["pos"].x, -520.0, 520.0)
+			var dx: float = clampf(float(boss["alvo_x"]) - boss["pos"].x, -520.0, 520.0)
 			boss["vel"] = Vector2(dx * 1.15, -800.0)
 			boss["ground"] = false
 		"investida":
@@ -1339,14 +1998,54 @@ func _boss_attack() -> void:
 			var n := 5 if enfurecido else 3
 			for k in range(-(n / 2), n / 2 + 1):
 				var d: Vector2 = (p_pos + Vector2(0, -60) - (boss["pos"] + Vector2(0, -90))).normalized()
-				enemy_shots.append({"pos":boss["pos"] + Vector2(boss["dir"] * 70, -90),
-					"vel":d.rotated(k * 0.2) * 450.0, "t":3.0})
+				enemy_shots.append({"pos": boss["pos"] + Vector2(boss["dir"] * 70, -90),
+					"vel": d.rotated(k * 0.2) * 450.0, "t": 3.0, "grav": 500.0, "tipo": "cuspe"})
 			som.tocar("fogo", 0.8)
 			_boss_recuperacao()
+		"rajada":
+			var n2 := 4 if enfurecido else 3
+			for k in n2:
+				var d2: Vector2 = (p_pos + Vector2(0, -60) - (boss["pos"] + Vector2(0, -90))).normalized()
+				enemy_shots.append({"pos": boss["pos"] + Vector2(boss["dir"] * (70 + k * 46), -90),
+					"vel": d2 * (560.0 + k * 60.0), "t": 2.6, "grav": 60.0, "tipo": "cuspe"})
+			som.tocar("raio", 0.7)
+			_boss_recuperacao()
+		"teleporte":
+			_burst(boss["pos"] + Vector2(0, -80), Color(0.75, 0.55, 1), 36, 380.0)
+			var lado := -1.0 if float(boss["alvo_x"]) > boss["pos"].x else 1.0
+			boss["pos"].x = clampf(float(boss["alvo_x"]) + lado * 210.0,
+				arena_x - 60.0, world_w - 140.0)
+			boss["pos"].y = GROUND_Y
+			boss["ground"] = true
+			_burst(boss["pos"] + Vector2(0, -80), Color(0.75, 0.55, 1), 36, 380.0)
+			som.tocar("vassoura", 0.7)
+			_som_extra("portal", 0.8)
+			_boss_recuperacao()
+		"onda":
+			var n3 := 2 if enfurecido else 1
+			for k in n3:
+				var dir_o: int = boss["dir"] if k == 0 else -boss["dir"]
+				enemy_shots.append({"pos": Vector2(boss["pos"].x + dir_o * 90.0, GROUND_Y - 20),
+					"vel": Vector2(dir_o * 380.0, 0), "t": 2.4, "grav": 0.0, "tipo": "onda"})
+			som.tocar("explosao", 0.9, -3.0)
+			_som_extra("onda")
+			_shake(5.0, 0.25)
+			_boss_recuperacao()
+		"chuva":
+			for cx in boss.get("chuva_xs", []):
+				enemy_shots.append({"pos": Vector2(float(cx), 40.0),
+					"vel": Vector2(randf_range(-30.0, 30.0), 260.0), "t": 2.2,
+					"grav": 620.0, "tipo": "chuva"})
+			som.tocar("fogo", 0.6)
+			_boss_recuperacao()
 		"reforcos":
+			boss["reforcos_usados"] = int(boss["reforcos_usados"]) + 1
 			var quantos := 2 if enfurecido else 1
+			var mix_r: Array = fase_atual()["inimigos"]
 			for k in quantos:
-				_spawn("spider", boss["pos"].x - 180.0 - k * 90.0, GROUND_Y)
+				var tipo_r: String = mix_r[k % mix_r.size()]
+				_spawn(tipo_r, clampf(boss["pos"].x - 200.0 - k * 110.0, arena_x, world_w - 100.0),
+					_y_do_tipo(tipo_r))
 			_popup(boss["pos"] + Vector2(0, -210), "CHAMOU REFORÇOS!", Color(1, 0.6, 0.6), 26)
 			som.tocar("chefao", 1.3, -6.0)
 			_boss_recuperacao()
@@ -1357,8 +2056,9 @@ func _update_pickups() -> void:
 		if pk["pos"].distance_to(p_pos + Vector2(0, -55)) < 62.0:
 			match pk["tipo"]:
 				"vida":
+					curou_na_fase = true
 					p_hp = minf(p_hp_max, p_hp + 45.0)
-					som.tocar("vida")
+					_som_extra("cura")
 					_popup(p_pos + Vector2(0, -140), "+VIDA", Color(0.5, 1, 0.6), 28)
 				"municao":
 					for j in ammo.size():
@@ -1377,6 +2077,8 @@ func _update_pickups() -> void:
 	for i in range(crystals.size() - 1, -1, -1):
 		var c: Dictionary = crystals[i]
 		c["t"] += 0.016
+		if c["grande"] and not grade_aberta:
+			continue # atras da grade: visivel, mas so com a alavanca
 		if c["pos"].distance_to(p_pos + Vector2(0, -55)) < 58.0:
 			crystals_got += 1
 			total_crystals += 1
@@ -1388,10 +2090,11 @@ func _update_pickups() -> void:
 			if c["grande"]:
 				secret_got = true
 				som.tocar("cristal_grande")
+				_som_extra("segredo")
 				_popup(c["pos"] + Vector2(0, -60), "SEGREDO! +" + str(pontos), Color(0.65, 0.95, 1), 34)
 				_burst(c["pos"], Color(0.65, 0.95, 1), 34, 360.0)
 			else:
-				som.tocar("coleta", 1.0 + minf(combo * 0.02, 0.6), -4.0)
+				_som_extra("moeda", 1.0 + minf(combo * 0.02, 0.6))
 				_popup(c["pos"] + Vector2(0, -36), "+" + str(pontos), Color(0.65, 0.95, 1), 20)
 				_burst(c["pos"], Color(0.65, 0.95, 1), 10, 200.0)
 			crystals.remove_at(i)
@@ -1414,6 +2117,16 @@ func _draw() -> void:
 		_draw_portrait_hint()
 		_draw_fade()
 		return
+	if state == "opcoes":
+		_draw_opcoes()
+		_draw_portrait_hint()
+		_draw_fade()
+		return
+	if state == "colecao":
+		_draw_colecao()
+		_draw_portrait_hint()
+		_draw_fade()
+		return
 	draw_set_transform(shake_off, 0, Vector2.ONE)
 	_draw_world()
 	draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
@@ -1432,19 +2145,19 @@ func _draw() -> void:
 	if banner_t > 0.0 and state == "play":
 		_draw_banner()
 	elif msg_t > 0.0 and state == "play":
-		_center_text(msg, 34, Color(1, 0.92, 0.6), -178)
+		_center_text(msg, 32, Color(1, 0.92, 0.6), -138)
 	_draw_portrait_hint()
 	_draw_fade()
 
 func _draw_fade() -> void:
-	if fade_t > 0.0:
+	if fade_t > 0.0 and not bool(_op("reduzir_flash")):
 		draw_rect(Rect2(0, 0, VIEW_W, VIEW_H),
 			Color(0.02, 0.02, 0.06, clampf(fade_t / 0.25, 0.0, 1.0) * 0.85))
 
 func _draw_vinheta() -> void:
 	# vinheta sutil empurra o olho pro centro; vermelha pulsante = vida baixa
 	var baixa: bool = state == "play" and p_hp > 0.0 and p_hp < p_hp_max * 0.28
-	var pulso: float = 0.5 + 0.5 * sin(time * 5.0) if baixa else 0.0
+	var pulso: float = 0.5 + 0.5 * sin(time * 5.0) if baixa and not bool(_op("reduzir_flash")) else 0.0
 	for i in 7:
 		var a: float = 0.05 * (7 - i)
 		var cor := Color(0.55, 0.05, 0.08, a * (0.4 + pulso)) if baixa \
@@ -1470,21 +2183,28 @@ func _draw_banner() -> void:
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(0.9, 0.92, 1, a))
 
 
+func _tam(size: int) -> int:
+	return maxi(10, int(round(float(size) * clampf(float(_op("ui_escala")), 0.85, 1.3))))
+
 func _texto(t: String, pos: Vector2, size: int, color: Color) -> void:
 	# contorno forte: texto sempre legivel sobre qualquer cenario
+	var tam := _tam(size)
 	for d in [Vector2(-2, 0), Vector2(2, 0), Vector2(0, -2), Vector2(0, 2), Vector2(2, 2)]:
-		draw_string(font, pos + d, t, HORIZONTAL_ALIGNMENT_LEFT, -1, size,
-			Color(0.02, 0.02, 0.06, 0.9))
-	draw_string(font, pos, t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+		draw_string(font, pos + d, t, HORIZONTAL_ALIGNMENT_LEFT, -1, tam,
+			Color(0.02, 0.02, 0.06, 0.95 if bool(_op("contraste")) else 0.9))
+	draw_string(font, pos, t, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, color)
 
 func _largura(t: String, size: int) -> float:
-	return font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	return font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, _tam(size)).x
 
 func _center_text(t: String, size: int, color: Color, dy: float = 0.0) -> void:
 	_texto(t, Vector2((VIEW_W - _largura(t, size)) / 2.0, VIEW_H / 2.0 + dy), size, color)
 
 func _draw_panel(r: Rect2, bg: Color = COR_PAINEL, borda: Color = COR_OURO) -> void:
 	# placa escura semi-transparente, borda dourada fina, losangos nos cantos
+	if bool(_op("contraste")):
+		bg = Color(bg.r * 0.6, bg.g * 0.6, bg.b * 0.7, maxf(bg.a, 0.97))
+		borda = borda.lightened(0.25)
 	draw_rect(r, bg)
 	draw_rect(r, borda, false, 2.0)
 	draw_line(r.position + Vector2(6, 5), r.position + Vector2(r.size.x - 6, 5),
@@ -1540,23 +2260,82 @@ func _draw_portrait_hint() -> void:
 
 func _draw_background() -> void:
 	var fundo: String = "academia"
+	var tinta := Color(1, 1, 1)
+	var horario := "dia"
+	var clima := "limpo"
 	if state in ["play", "pause", "win", "over", "upgrade"]:
-		fundo = Levels.MISSIONS[mission_idx]["fundo"]
+		var f: Dictionary = fase_atual()
+		fundo = str(f["fundo"])
+		tinta = f["tinta"]
+		horario = str(f["horario"])
+		clima = str(f["clima"])
+	elif state == "select":
+		fundo = str(Levels.MUNDOS[select_mundo]["fundo"])
 	var bg: Texture2D = tex["bg_" + fundo]
 	var bw: float = VIEW_H * bg.get_width() / bg.get_height()
 	var off: float = -fmod(camera_x * 0.35, bw)
-	if state == "title" or state == "select":
+	if state in ["title", "select", "opcoes", "colecao"]:
 		off = -fmod(time * 14.0, bw)
 	for k in range(-1, 3):
 		var tx: float = off + k * bw
 		if k % 2 == 0:
-			draw_texture_rect(bg, Rect2(tx, 0, bw, VIEW_H), false)
+			draw_texture_rect(bg, Rect2(tx, 0, bw, VIEW_H), false, tinta)
 		else:
 			draw_set_transform(Vector2(tx + bw, 0) + shake_off, 0, Vector2(-1, 1))
-			draw_texture_rect(bg, Rect2(0, 0, bw, VIEW_H), false)
+			draw_texture_rect(bg, Rect2(0, 0, bw, VIEW_H), false, tinta)
 			draw_set_transform(shake_off, 0, Vector2.ONE)
+	# horario: veu de cor sobre o cenario dele (identidade sem binario)
+	match horario:
+		"entardecer":
+			draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.95, 0.45, 0.15, 0.16))
+		"noite":
+			draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.05, 0.08, 0.35, 0.34))
+		"amanhecer":
+			draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(1.0, 0.75, 0.45, 0.12))
+	if bool(_op("contraste")) and state in ["play", "pause"]:
+		draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.02, 0.02, 0.08, 0.30))
 	draw_rect(Rect2(0, GROUND_Y - 30, VIEW_W, VIEW_H - GROUND_Y + 30),
 		Color(0.03, 0.02, 0.09, 0.45))
+	_draw_clima(clima)
+
+func _draw_clima(clima: String) -> void:
+	# clima em codigo, posicoes deterministicas pelo tempo (sem estado)
+	if clima == "limpo" or state in ["title", "select", "opcoes", "colecao"]:
+		return
+	match clima:
+		"chuva":
+			for k in 70:
+				var x := fmod(k * 167.0 + time * 260.0, VIEW_W + 60.0) - 30.0
+				var y := fmod(k * 211.0 + time * 620.0, VIEW_H)
+				draw_line(Vector2(x, y), Vector2(x - 7, y + 22),
+					Color(0.65, 0.8, 1, 0.5), 2.0)
+		"neve":
+			for k in 60:
+				var x := fmod(k * 149.0 + time * 36.0 + sin(time + k) * 24.0, VIEW_W)
+				var y := fmod(k * 193.0 + time * 74.0, VIEW_H)
+				draw_circle(Vector2(x, y), 2.6, Color(1, 1, 1, 0.85))
+		"folhas":
+			for k in 34:
+				var x := fmod(k * 173.0 + time * 88.0, VIEW_W + 40.0) - 20.0
+				var y := fmod(k * 131.0 + time * 52.0 + sin(time * 2.0 + k * 1.7) * 26.0, VIEW_H)
+				draw_circle(Vector2(x, y), 3.4, Color(0.55, 0.85, 0.4, 0.75))
+		"brasas":
+			for k in 44:
+				var x := fmod(k * 157.0 + sin(time * 1.6 + k) * 30.0, VIEW_W)
+				var y := VIEW_H - fmod(k * 181.0 + time * 96.0, VIEW_H)
+				draw_circle(Vector2(x, y), 2.8, Color(1, 0.55, 0.2, 0.85))
+		"estrelas":
+			for k in 70:
+				var x := fmod(k * 179.0, VIEW_W)
+				var y := fmod(k * 103.0, VIEW_H * 0.62)
+				var brilho: float = 0.45 + 0.55 * absf(sin(time * 1.8 + k * 2.3))
+				draw_circle(Vector2(x, y), 2.0, Color(1, 0.94, 0.7, brilho))
+		"nevoa":
+			for k in 5:
+				var y := 330.0 + k * 52.0
+				var x := fmod(time * (18.0 + k * 7.0) + k * 330.0, VIEW_W + 520.0) - 260.0
+				draw_circle(Vector2(x, y), 150.0, Color(0.85, 0.9, 1, 0.07))
+				draw_circle(Vector2(x + 180, y + 12), 110.0, Color(0.85, 0.9, 1, 0.06))
 
 func _draw_star(center: Vector2, r: float, filled: bool) -> void:
 	var pts := PackedVector2Array()
@@ -1582,44 +2361,41 @@ func _draw_lock(center: Vector2, s: float) -> void:
 
 
 func _draw_select() -> void:
+	# selecao paginada por mundo: 12-13 fases por pagina, sem lista infinita
 	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.04, 0.03, 0.12, 0.55))
-	_center_text("ESCOLHA A MISSÃO", 52, COR_OURO, -270)
+	var md: Dictionary = Levels.MUNDOS[select_mundo]
+	var ini: int = Levels.inicio_do_mundo(select_mundo)
+	var quantas: int = int(md["fases"])
+	# cabecalho: setas + mundo + progresso total
+	_button(_mundo_seta_rect(-1), "<", 34)
+	_button(_mundo_seta_rect(1), ">", 34)
+	var titulo: String = "MUNDO " + str(select_mundo + 1) + " · " + str(md["nome"]).to_upper()
+	_center_text(titulo, 40, COR_OURO, -262)
 	var total_stars := 0
-	for st in stars:
-		total_stars += int(st)
-	_draw_panel(Rect2(40, 58, 330, 40))
-	_texto("Cristais: " + str(total_crystals) + "   Estrelas: " + str(total_stars) + "/18",
-		Vector2(58, 86), 21, Color(0.75, 0.95, 1))
-	# foco: hover do mouse ou ultima tocada
+	var total_segredos := 0
+	for i in Levels.TOTAL_FASES:
+		total_stars += int(stars[i])
+		if segredos[i]:
+			total_segredos += 1
+	var resumo: String = "Fases liberadas: " + str(unlocked + 1) + "/76 · Estrelas: " \
+		+ str(total_stars) + "/228 · Segredos: " + str(total_segredos) + "/76 · Cristais: " \
+		+ str(total_crystals) + (" · MODO ECLIPSE" if modo_eclipse else "")
+	_center_text(resumo, 20, Color(0.8, 0.95, 1), -228)
+	# foco pelo mouse
 	if not touch_mode:
-		for i in Levels.MISSIONS.size():
-			if _mission_card_rect(i).has_point(get_global_mouse_position()):
-				select_foco = i
-	# trilha ligando os 6 nos: acesa ate onde ja foi, apagada no futuro
-	var centros: Array = []
-	for i in Levels.MISSIONS.size():
-		var cr := _mission_card_rect(i)
-		centros.append(Vector2(cr.get_center().x, cr.position.y - 12))
-	for i in range(centros.size() - 1):
-		var a: Vector2 = centros[i]
-		var b: Vector2 = centros[i + 1]
-		var acesa: bool = i < unlocked
-		var passos := 26
-		for k in passos:
-			if k % 2 == 0:
-				var p0: Vector2 = a.lerp(b, float(k) / passos)
-				var p1: Vector2 = a.lerp(b, float(k + 1) / passos)
-				draw_line(p0, p1, COR_OURO if acesa else Color(0.62, 0.62, 0.78, 0.9),
-					5.0 if acesa else 3.0)
-	for i in Levels.MISSIONS.size():
-		var m: Dictionary = Levels.MISSIONS[i]
-		var r := _mission_card_rect(i)
-		var locked := i > unlocked
-		var vencida: bool = int(stars[i]) > 0
-		var atual: bool = i == unlocked and not vencida
-		var foco: bool = i == select_foco
-		draw_texture_rect(tex["bg_" + m["fundo"]], r, false,
-			Color(0.30, 0.30, 0.40) if locked else Color.WHITE)
+		for pos in quantas:
+			if _mission_card_rect(pos).has_point(get_global_mouse_position()):
+				select_foco = ini + pos
+	for pos in quantas:
+		var idx: int = ini + pos
+		var f: Dictionary = fases[idx]
+		var r := _mission_card_rect(pos)
+		var locked := idx > unlocked
+		var vencida: bool = int(stars[idx]) > 0
+		var atual: bool = idx == unlocked and not vencida
+		var foco: bool = idx == select_foco
+		draw_texture_rect(tex["bg_" + str(f["fundo"])], r, false,
+			Color(0.30, 0.30, 0.40) if locked else f["tinta"])
 		if locked:
 			draw_rect(r, Color(0.03, 0.02, 0.1, 0.45))
 		var borda := Color(0.55, 0.5, 0.75)
@@ -1629,50 +2405,141 @@ func _draw_select() -> void:
 			esp = 3.0
 		if atual:
 			borda = Color(1, 0.92, 0.55, 0.75 + 0.25 * sin(time * 4.0))
-			esp = 4.5
+			esp = 4.0
 		if foco:
 			borda = COR_OURO
 			esp = 5.0
 		draw_rect(r, borda, false, esp)
+		_texto(str(idx + 1), r.position + Vector2(10, 30), 26, Color(1, 0.92, 0.6))
+		if bool(f["marco"]):
+			_draw_star(r.position + Vector2(r.size.x - 24, 24), 14.0, true)
+			_texto("MARCO", r.position + Vector2(r.size.x - 76, 52), 15, COR_OURO)
 		if locked:
-			_draw_lock(r.get_center() + Vector2(0, -36), 50.0)
-			var aviso := "Vença a Missão " + str(i)
-			_texto(aviso, Vector2(r.get_center().x - _largura(aviso, 23) / 2.0,
-				r.get_center().y + 38), 23, COR_TEXTO)
+			_draw_lock(r.get_center() + Vector2(0, -12), 34.0)
 		else:
 			for st in 3:
-				_draw_star(r.position + Vector2(30 + st * 40, 30), 16.0, st < int(stars[i]))
-			if int(best_score[i]) > 0:
-				var rec := "Recorde: " + str(int(best_score[i]))
-				_texto(rec, Vector2(r.position.x + r.size.x - _largura(rec, 19) - 12,
-					r.position.y + 36), 19, Color(1, 0.92, 0.6))
+				_draw_star(r.position + Vector2(56 + st * 30, 22), 12.0, st < int(stars[idx]))
+			if segredos[idx]:
+				var sp := r.position + Vector2(r.size.x - 22, 58)
+				draw_colored_polygon(PackedVector2Array([sp + Vector2(0, -11),
+					sp + Vector2(7, 0), sp + Vector2(0, 11), sp + Vector2(-7, 0)]),
+					Color(0.55, 0.92, 1))
+			if desafios_done[idx]:
+				_texto("✓ desafio", r.position + Vector2(10, 58), 16, COR_CURA)
 			if atual:
-				var selo := Rect2(r.position.x + r.size.x - 96, r.position.y + 48, 84, 30)
-				_draw_panel(selo, Color(0.35, 0.24, 0.04, 0.95))
-				_texto("ATUAL", selo.position + Vector2(14, 22), 18, COR_OURO)
-			elif vencida:
-				_texto("✓ vencida", r.position + Vector2(14, 66), 19, COR_CURA)
-		draw_rect(Rect2(r.position.x, r.position.y + r.size.y - 58, r.size.x, 58),
+				_texto("ATUAL", r.position + Vector2(10, 58), 16, COR_OURO)
+		draw_rect(Rect2(r.position.x, r.position.y + r.size.y - 52, r.size.x, 52),
 			Color(0.05, 0.04, 0.14, 0.9))
-		var nome: String = str(i + 1) + ". " + m["nome"].split(" - ")[1]
-		_texto(nome, r.position + Vector2(14, r.size.y - 32), 24, Color(1, 0.92, 0.6))
-		_texto("Chefão: " + m["boss"].split(",")[0], r.position + Vector2(14, r.size.y - 8),
-			19, COR_TEXTO_FRACO)
-	# rodape de foco: chefao e poder que a missao libera
-	var fm: Dictionary = Levels.MISSIONS[select_foco]
-	var poder_txt := "nenhum poder novo"
-	for pw in Powers.LIST:
-		if int(pw["desbloqueio"]) == select_foco:
-			poder_txt = "libera o poder " + pw["nome"]
-	var rodape: String = fm["nome"] + "  ·  Chefão: " + fm["boss"].split(",")[0] + "  ·  " + poder_txt
+		var nome_curto: String = str(f["nome_curto"])
+		var tam_nome := 18
+		while _largura(nome_curto, tam_nome) > r.size.x - 16 and tam_nome > 13:
+			tam_nome -= 1
+		_texto(nome_curto, r.position + Vector2(9, r.size.y - 30), tam_nome, Color(1, 0.92, 0.6))
+		var chefe_curto: String = str(f["boss"]).split(",")[0]
+		var tam_chefe := 15
+		while _largura(chefe_curto, tam_chefe) > r.size.x - 16 and tam_chefe > 12:
+			tam_chefe -= 1
+		_texto(chefe_curto, r.position + Vector2(9, r.size.y - 9), tam_chefe, COR_TEXTO_FRACO)
+	# rodape de foco: fase, chefe, desafio, recordes
+	var ff: Dictionary = fases[select_foco]
+	var rodape: String = "Fase " + str(select_foco + 1) + " · " + str(ff["nome"]) \
+		+ " · Chefão: " + str(ff["boss"]).split(",")[0]
+	_center_text(rodape, 21, COR_TEXTO, 192)
+	var rodape2: String = str(Levels.DESAFIO_TEXTO[str(ff["desafio"])]) \
+		+ (" ✓" if desafios_done[select_foco] else "")
+	if int(best_score[select_foco]) > 0:
+		rodape2 += " · Recorde: " + str(int(best_score[select_foco])) + " pts"
+	if float(best_time[select_foco]) > 0.0:
+		rodape2 += " · Melhor tempo: " + _fmt_time(float(best_time[select_foco]))
 	if select_foco > unlocked:
-		rodape += "  ·  Vença a Missão " + str(select_foco) + " para abrir"
-	var rw: float = _largura(rodape, 21) + 44.0
-	_draw_panel(Rect2((VIEW_W - rw) / 2.0, VIEW_H - 46, rw, 38))
-	_texto(rodape, Vector2((VIEW_W - _largura(rodape, 21)) / 2.0, VIEW_H - 20), 21, COR_TEXTO)
+		rodape2 = "Bloqueada! Vença a Fase " + str(select_foco) + " primeiro."
+	_center_text(rodape2, 19, Color(0.85, 0.9, 1), 220)
+	_button(_select_btn_rect(0), "OPÇÕES", 22)
+	_button(_select_btn_rect(1), "COLEÇÃO", 22)
+	_button(_select_btn_rect(2), "TÍTULO", 22)
+	var ajuda: String = "Setas escolhem · Enter joga · PgUp/PgDn muda de mundo" \
+		if not touch_mode else "Toque numa fase para jogar · setas mudam de mundo"
+	_texto(ajuda, Vector2(VIEW_W - _largura(ajuda, 18) - 40, VIEW_H - 34), 18, COR_TEXTO_FRACO)
 	if msg_t > 0.0:
-		_center_text(msg, 26, Color(1, 0.75, 0.55), -228)
+		_center_text(msg, 26, Color(1, 0.75, 0.55), -196)
 
+func _draw_opcoes() -> void:
+	_panel()
+	_draw_panel(Rect2(226, 24, 700, 600))
+	_center_text("OPÇÕES", 44, COR_OURO, -264)
+	_center_text("Toque/clique num lado para diminuir ou aumentar", 19, COR_TEXTO_FRACO, -232)
+	for i in OPCOES_LINHAS.size():
+		var chave: String = OPCOES_LINHAS[i][0]
+		var r := _opcao_linha_rect(i)
+		var hover := r.has_point(get_global_mouse_position()) and not touch_mode
+		_draw_panel(r, Color(0.16, 0.13, 0.36, 0.97) if hover else Color(0.09, 0.08, 0.22, 0.95),
+			COR_OURO if hover else Color(0.55, 0.5, 0.75))
+		_texto(str(OPCOES_LINHAS[i][1]), r.position + Vector2(20, 27), 21, COR_TEXTO)
+		_texto("<", r.position + Vector2(r.size.x - 210, 28), 24, COR_OURO)
+		var valor: String = _opcao_valor_texto(chave)
+		_texto(valor, Vector2(r.position.x + r.size.x - 96 - _largura(valor, 21) / 2.0,
+			r.position.y + 27), 21, Color(1, 0.92, 0.6))
+		_texto(">", r.position + Vector2(r.size.x - 34, 28), 24, COR_OURO)
+	_button(Rect2(426, VIEW_H - 68, 300, 50), "VOLTAR", 26)
+
+func _draw_colecao() -> void:
+	# tela de progresso/colecao: mundos, estrelas, segredos, desafios,
+	# melhorias e poderes
+	_panel()
+	_draw_panel(Rect2(126, 36, 900, 576))
+	_center_text("COLEÇÃO E PROGRESSO", 42, COR_OURO, -252)
+	var total_stars := 0
+	var total_seg := 0
+	var total_des := 0
+	for i in Levels.TOTAL_FASES:
+		total_stars += int(stars[i])
+		if segredos[i]:
+			total_seg += 1
+		if desafios_done[i]:
+			total_des += 1
+	_center_text("Estrelas " + str(total_stars) + "/228 · Segredos " + str(total_seg) \
+		+ "/76 · Desafios " + str(total_des) + "/76 · Cristais " + str(total_crystals) \
+		+ " · Fases " + str(unlocked + 1) + "/76", 20, Color(0.8, 0.95, 1), -214)
+	for m in 6:
+		var ini: int = Levels.inicio_do_mundo(m)
+		var fim: int = Levels.marco_do_mundo(m)
+		var est := 0
+		var seg := 0
+		var des := 0
+		var vencidas := 0
+		for i in range(ini, fim + 1):
+			est += int(stars[i])
+			if segredos[i]:
+				seg += 1
+			if desafios_done[i]:
+				des += 1
+			if int(stars[i]) > 0:
+				vencidas += 1
+		var y := 168.0 + m * 44.0
+		var nome_m: String = str(m + 1) + ". " + str(Levels.MUNDOS[m]["nome"])
+		_texto(nome_m, Vector2(176, y), 23, Color(1, 0.92, 0.6))
+		var info: String = "fases " + str(vencidas) + "/" + str(fim - ini + 1) \
+			+ " · ★ " + str(est) + "/" + str((fim - ini + 1) * 3) \
+			+ " · segredos " + str(seg) + " · desafios " + str(des)
+		_texto(info, Vector2(560, y), 21, COR_TEXTO)
+	# poderes e melhorias
+	var poderes_txt := "Poderes: "
+	for i in Powers.LIST.size():
+		poderes_txt += str(Powers.LIST[i]["nome"]) + (" ✓  " if _power_unlocked(i) else " 🔒  ")
+	_center_text(poderes_txt, 21, COR_TEXTO, 150)
+	var mel_txt := "Melhorias: "
+	var tem_mel := false
+	for u in UPGRADE_POOL:
+		if _up(str(u["id"])) > 0:
+			mel_txt += str(u["nome"]) + " x" + str(_up(str(u["id"]))) + " · "
+			tem_mel = true
+	if not tem_mel:
+		mel_txt += "nenhuma ainda (vença uma fase-marco)"
+	_center_text(mel_txt, 20, Color(0.85, 0.95, 1), 182)
+	_center_text("Modo Eclipse (NG+): " + ("liberado" + (" e LIGADO" if modo_eclipse else "")
+		if eclipse_liberado else "vença a Fase 76 para liberar"), 20,
+		COR_OURO if eclipse_liberado else COR_TEXTO_FRACO, 214)
+	_button(Rect2(426, VIEW_H - 68, 300, 50), "VOLTAR", 26)
 
 func _sprite(name: String, center_bottom: Vector2, w: float, h: float,
 		flip: bool = false, modulate: Color = Color.WHITE,
@@ -1709,12 +2576,206 @@ func _sombra_blob(pos_mundo: Vector2, raio: float, chao_y: float = GROUND_Y) -> 
 	draw_circle(Vector2.ZERO, raio * k, Color(0.02, 0.02, 0.06, 0.42 * k))
 	draw_set_transform(shake_off, 0, Vector2.ONE)
 
+func _draw_elementos_fase(topo: Color, corpo: Color) -> void:
+	# zonas do elemento, placas, fogueira do respiro, grade do segredo,
+	# alavanca e portal - tudo desenhado em codigo
+	for z in zonas:
+		var zx: float = float(z["x"]) - camera_x
+		if not _visivel(float(z["x"]) + 48.0):
+			continue
+		match str(z["tipo"]):
+			"teia":
+				for k in 6:
+					var px := zx + 8.0 + k * 16.0
+					draw_line(Vector2(px, GROUND_Y), Vector2(px + 22, GROUND_Y - 34),
+						Color(0.92, 0.94, 1, 0.75), 2.5)
+					draw_line(Vector2(px, GROUND_Y - 34), Vector2(px + 22, GROUND_Y),
+						Color(0.92, 0.94, 1, 0.5), 2.0)
+				draw_arc(Vector2(zx + 48, GROUND_Y - 16), 30, 0, TAU, 24,
+					Color(0.92, 0.94, 1, 0.6), 2.0)
+			"runa":
+				var pulso_r: float = 0.7 + 0.3 * sin(time * 6.0)
+				draw_arc(Vector2(zx + 48, GROUND_Y - 6), 40, PI, TAU, 28,
+					Color(COR_CIANO.r, COR_CIANO.g, COR_CIANO.b, pulso_r), 5.0)
+				_draw_star(Vector2(zx + 48, GROUND_Y - 30), 15.0, true)
+				_texto("RUNA", Vector2(zx + 24, GROUND_Y - 56), 16, COR_CIANO)
+			"espinhos":
+				for k in 6:
+					var px2 := zx + 4.0 + k * 16.0
+					draw_colored_polygon(PackedVector2Array([
+						Vector2(px2, GROUND_Y), Vector2(px2 + 8, GROUND_Y - 34),
+						Vector2(px2 + 16, GROUND_Y)]), Color(0.85, 0.88, 0.95))
+					draw_circle(Vector2(px2 + 8, GROUND_Y - 34), 2.5, COR_PERIGO)
+			"lava":
+				draw_rect(Rect2(zx, GROUND_Y - 8, float(z["w"]), 12),
+					Color(1, 0.38, 0.08))
+				for k in 5:
+					var bx := zx + 12.0 + k * 20.0
+					var by := GROUND_Y - 12.0 - absf(sin(time * 3.0 + k * 1.9)) * 14.0
+					draw_circle(Vector2(bx, by), 5.0, Color(1, 0.62, 0.15))
+	# placas de tutorial/sala-aula (texto quando perto)
+	for pl in placas:
+		var px3: float = float(pl["x"]) - camera_x
+		if not _visivel(float(pl["x"])):
+			continue
+		draw_rect(Rect2(px3 - 4, GROUND_Y - 74, 8, 74), Color(0.42, 0.3, 0.18))
+		_draw_panel(Rect2(px3 - 34, GROUND_Y - 118, 68, 48),
+			Color(0.35, 0.24, 0.14, 0.97), Color(0.72, 0.55, 0.3))
+		_texto("!", Vector2(px3 - 5, GROUND_Y - 84), 34, COR_OURO)
+		if absf(p_pos.x - float(pl["x"])) < 300.0 and state == "play":
+			var texto_placa: String = str(pl["texto"])
+			var tw: float = _largura(texto_placa, 21) + 36.0
+			var tr := Rect2(clampf(px3 - tw / 2.0, 12.0, VIEW_W - tw - 12.0),
+				GROUND_Y - 196, tw, 44)
+			_draw_panel(tr)
+			_texto(texto_placa, Vector2(tr.position.x + 18, tr.position.y + 30),
+				21, Color(1, 0.95, 0.8))
+	# fogueira do respiro pre-chefao
+	if _visivel(respiro_x):
+		var fx := respiro_x - camera_x
+		for k in 3:
+			draw_line(Vector2(fx - 26 + k * 8, GROUND_Y), Vector2(fx + 18 - k * 6, GROUND_Y - 12),
+				Color(0.42, 0.3, 0.18), 7.0)
+		var chama: float = 1.0 + 0.18 * sin(time * 9.0)
+		draw_colored_polygon(PackedVector2Array([Vector2(fx - 20, GROUND_Y - 8),
+			Vector2(fx, GROUND_Y - 58 * chama), Vector2(fx + 20, GROUND_Y - 8)]),
+			Color(1, 0.5, 0.15, 0.9))
+		draw_colored_polygon(PackedVector2Array([Vector2(fx - 10, GROUND_Y - 8),
+			Vector2(fx, GROUND_Y - 38 * chama), Vector2(fx + 10, GROUND_Y - 8)]),
+			Color(1, 0.82, 0.35))
+		draw_circle(Vector2(fx, GROUND_Y - 40), 64, Color(1, 0.7, 0.3, 0.10))
+		_texto("RESPIRO", Vector2(fx - _largura("RESPIRO", 18) / 2.0, GROUND_Y - 84),
+			18, Color(1, 0.88, 0.55))
+	# grade do segredo (some quando a alavanca abre)
+	if not grade_aberta and _visivel(segredo_pos.x):
+		var gx := segredo_pos.x - camera_x
+		var gy: float = segredo_pos.y
+		for k in range(-3, 4):
+			draw_line(Vector2(gx + k * 17.0, gy - 64), Vector2(gx + k * 17.0, gy + 64),
+				Color(0.62, 0.66, 0.78), 5.0)
+		draw_line(Vector2(gx - 58, gy - 64), Vector2(gx + 58, gy - 64),
+			Color(0.62, 0.66, 0.78), 6.0)
+		draw_line(Vector2(gx - 58, gy + 64), Vector2(gx + 58, gy + 64),
+			Color(0.62, 0.66, 0.78), 6.0)
+		_draw_lock(Vector2(gx, gy), 26.0)
+		_texto("SEGREDO", Vector2(gx - _largura("SEGREDO", 17) / 2.0, gy - 76),
+			17, COR_CIANO)
+	# alavanca
+	if _visivel(alavanca_pos.x):
+		var ax := alavanca_pos.x - camera_x
+		_draw_panel(Rect2(ax - 26, GROUND_Y - 34, 52, 34),
+			Color(0.2, 0.18, 0.3, 0.95), Color(0.62, 0.66, 0.78))
+		var ang: float = 0.7 if alavanca_usada else -0.7
+		var ponta := Vector2(ax + sin(ang) * 52.0, GROUND_Y - 34 - cos(ang) * 52.0)
+		draw_line(Vector2(ax, GROUND_Y - 34), ponta, Color(0.85, 0.7, 0.4), 7.0)
+		draw_circle(ponta, 11, COR_CURA if alavanca_usada else COR_PERIGO)
+		if not alavanca_usada:
+			_texto("ALAVANCA", Vector2(ax - _largura("ALAVANCA", 16) / 2.0, GROUND_Y - 108),
+				16, Color(1, 0.92, 0.6))
+	# portal de retorno
+	if portal_ativo and _visivel(portal_pos.x):
+		var pp := portal_pos - Vector2(camera_x, 70)
+		for k in 3:
+			draw_arc(pp, 44.0 - k * 11.0, time * (2.4 + k) + k, time * (2.4 + k) + k + TAU * 0.8,
+				36, Color(0.75, 0.55, 1, 0.9 - k * 0.2), 6.0 - k)
+		draw_circle(pp, 12, Color(0.9, 0.8, 1, 0.85))
+		_texto("PORTAL", Vector2(pp.x - _largura("PORTAL", 16) / 2.0, pp.y - 62),
+			16, Color(0.85, 0.7, 1))
+
+func _draw_acessorio_chefe(tipo: String, bpos: Vector2, esc: float, atras: bool) -> void:
+	# identidade visual do chefe em codigo: chifres/coroa/asas/aura/etc.
+	var c := Vector2(bpos.x - camera_x, bpos.y)
+	var dir_b: int = int(boss.get("dir", -1))
+	match tipo:
+		"asas":
+			if not atras:
+				return
+			for lado in [-1.0, 1.0]:
+				var bate: float = sin(time * 5.0) * 16.0
+				var base := c + Vector2(lado * 70.0 * esc, -168.0 * esc)
+				draw_colored_polygon(PackedVector2Array([base,
+					base + Vector2(lado * 150.0 * esc, -92.0 * esc + bate),
+					base + Vector2(lado * 118.0 * esc, 6.0),
+					base + Vector2(lado * 44.0 * esc, 30.0)]),
+					Color(0.32, 0.2, 0.5, 0.88))
+		"aura":
+			if not atras:
+				return
+			for k in 3:
+				draw_arc(c + Vector2(0, -112.0 * esc), (128.0 + k * 22.0) * esc,
+					time * (1.2 + k * 0.5), time * (1.2 + k * 0.5) + TAU * 0.7, 40,
+					Color(0.75, 0.55, 1, 0.5 - k * 0.13), 5.0)
+		"cauda":
+			if not atras:
+				return
+			var pts := PackedVector2Array()
+			for k in 7:
+				var t := float(k) / 6.0
+				pts.append(c + Vector2(-dir_b * (90.0 + t * 150.0) * esc,
+					-30.0 - sin(t * PI) * 70.0 * esc + sin(time * 4.0 + t * 5.0) * 10.0))
+			draw_polyline(pts, Color(0.4, 0.25, 0.55), 17.0 * esc)
+			draw_circle(pts[pts.size() - 1], 15.0 * esc, COR_PERIGO)
+		"chifres":
+			if atras:
+				return
+			for lado in [-1.0, 1.0]:
+				var base2 := c + Vector2(lado * 56.0 * esc, -224.0 * esc)
+				draw_colored_polygon(PackedVector2Array([base2 + Vector2(-13, 8),
+					base2 + Vector2(lado * 34.0 * esc, -58.0 * esc),
+					base2 + Vector2(13, 8)]), Color(0.92, 0.88, 0.78))
+		"coroa":
+			if atras:
+				return
+			var topo_c := c + Vector2(0, -238.0 * esc)
+			draw_rect(Rect2(topo_c + Vector2(-46, -8) * esc, Vector2(92, 20) * esc),
+				Color(1, 0.8, 0.25))
+			for k in 5:
+				var px := topo_c.x - 40.0 * esc + k * 20.0 * esc
+				draw_colored_polygon(PackedVector2Array([
+					Vector2(px - 8 * esc, topo_c.y - 8 * esc),
+					Vector2(px, topo_c.y - 38 * esc),
+					Vector2(px + 8 * esc, topo_c.y - 8 * esc)]), Color(1, 0.85, 0.35))
+			draw_circle(topo_c + Vector2(0, 2), 7.0 * esc, COR_PERIGO)
+		"cristais":
+			if atras:
+				return
+			for k in 5:
+				var px2: float = c.x - 92.0 * esc + k * 46.0 * esc
+				var alt2: float = (44.0 + 26.0 * absf(sin(k * 2.1))) * esc
+				draw_colored_polygon(PackedVector2Array([
+					Vector2(px2 - 15 * esc, c.y - 196.0 * esc),
+					Vector2(px2, c.y - 196.0 * esc - alt2),
+					Vector2(px2 + 15 * esc, c.y - 196.0 * esc)]),
+					Color(0.6, 0.9, 1, 0.92))
+		"armadura":
+			if atras:
+				return
+			for lado in [-1.0, 1.0]:
+				var ombro := c + Vector2(lado * 112.0 * esc, -172.0 * esc)
+				draw_circle(ombro, 40.0 * esc, Color(0.62, 0.66, 0.78))
+				draw_arc(ombro, 40.0 * esc, PI, TAU, 24, Color(0.9, 0.92, 1), 5.0)
+				draw_circle(ombro, 9.0 * esc, COR_OURO)
+			_draw_star(c + Vector2(0, -128.0 * esc), 20.0 * esc, true)
+		"olhos":
+			if atras:
+				return
+			for k in 4:
+				var ox: float = c.x - 54.0 * esc + k * 36.0 * esc
+				var oy: float = c.y - (196.0 - (k % 2) * 26.0) * esc
+				draw_circle(Vector2(ox, oy), 10.0 * esc, Color(1, 0.9, 0.5))
+				draw_circle(Vector2(ox + dir_b * 3.0, oy), 4.5 * esc, Color(0.1, 0.05, 0.1))
+
+func _visivel(x: float, margem: float = 260.0) -> bool:
+	return x > camera_x - margem and x < camera_x + VIEW_W + margem
+
 func _draw_world() -> void:
-	var m: Dictionary = Levels.MISSIONS[mission_idx]
+	var m: Dictionary = fase_atual()
 	var topo: Color = m["solo_topo"]
 	var corpo: Color = m["solo_corpo"]
 	var linha: Color = m["solo_linha"]
 	for r in grounds:
+		if not _visivel(r.get_center().x, r.size.x / 2.0 + 60.0):
+			continue
 		var gr := Rect2(r.position.x - camera_x, r.position.y, r.size.x, r.size.y)
 		draw_rect(gr, corpo)
 		draw_rect(Rect2(gr.position, Vector2(gr.size.x, 16)), topo)
@@ -1733,6 +2794,8 @@ func _draw_world() -> void:
 			wx += 72.0
 	for pi in platforms.size():
 		var r: Rect2 = platforms[pi]
+		if not _visivel(r.get_center().x, 320.0):
+			continue
 		var st: Dictionary = plat_state.get(pi, {"t":0.0, "quebrada":false, "volta":0.0})
 		if st["quebrada"]:
 			continue
@@ -1753,8 +2816,11 @@ func _draw_world() -> void:
 		draw_rect(Rect2(pr.position, Vector2(pr.size.x, 9)), topo)
 		draw_rect(Rect2(pr.position, Vector2(pr.size.x, 3)), topo.lightened(0.25))
 		draw_rect(Rect2(pr.position + Vector2(0, 17), Vector2(pr.size.x, 3)), linha)
+	_draw_elementos_fase(topo, corpo)
 	# cristais (diamantes girando, com brilho)
 	for c in crystals:
+		if not _visivel(c["pos"].x):
+			continue
 		var bob := sin(time * 3.4 + c["t"]) * 5.0
 		var pos: Vector2 = c["pos"] + Vector2(-camera_x, bob)
 		var s: float = 26.0 if c["grande"] else 14.0
@@ -1788,20 +2854,66 @@ func _draw_world() -> void:
 		_popup_telegrafo(pisca)
 	# inimigos (sombra blob + contorno escuro: leitura sobre qualquer fundo)
 	for e in enemies:
+		if not _visivel(e["pos"].x, 340.0):
+			continue
 		if e["tipo"] in ["spider", "knight"]:
 			_sombra_blob(e["pos"], 52.0)
 		elif e["tipo"] == "ghost":
 			_sombra_blob(e["pos"] + Vector2(0, 40), 40.0)
-		var flash: Color = Color(2.2, 1.4, 1.4) if e["hit_t"] > 0.0 else Color.WHITE
+		var flash: Color = Color(2.2, 1.4, 1.4) if e["hit_t"] > 0.0 and not bool(_op("reduzir_flash")) else Color.WHITE
+		var tinta_e: Color = e.get("tinta", Color.WHITE)
+		var mod_e := Color(flash.r * tinta_e.r, flash.g * tinta_e.g, flash.b * tinta_e.b)
 		var flip: bool = e["dir"] < 0
+		var estado_e: String = str(e.get("estado", "patrulha"))
+		# squash/bob por estado: preparo abaixa, ataque estica, idle respira
+		var esx := 1.0
+		var esy := 1.0
+		if estado_e == "preparo":
+			esx = 1.12
+			esy = 0.84
+		elif estado_e in ["salto", "investida", "mergulho"]:
+			esx = 1.14
+			esy = 0.9
+		elif estado_e == "sumindo":
+			mod_e.a = 0.35 + 0.3 * sin(time * 18.0)
+		else:
+			esy = 1.0 + sin(e["t"] * 4.0) * 0.03
+			esx = 1.0 - sin(e["t"] * 4.0) * 0.02
 		match e["tipo"]:
-			"spider": _sprite_contorno("spider", e["pos"], 142, 96, flip, flash)
-			"ghost": _sprite_contorno("ghost", e["pos"] + Vector2(0, 8), 110, 134, flip,
-				Color(flash.r, flash.g, flash.b, 0.88))
+			"spider":
+				_sprite_contorno("spider", e["pos"], 142, 96, flip, mod_e, esx, esy)
+				# olhos vermelhos brilhando (leitura + identidade)
+				var olho: Vector2 = e["pos"] - Vector2(camera_x - e["dir"] * 34.0, 58)
+				draw_circle(olho, 5.0, COR_PERIGO)
+				draw_circle(olho + Vector2(e["dir"] * 13.0, 4), 4.0, COR_PERIGO)
+				if estado_e == "preparo":
+					_texto("!", e["pos"] - Vector2(camera_x + 5, 128), 36, COR_PERIGO)
+			"ghost":
+				var onda_g: float = sin(e["t"] * 5.0) * 0.06
+				_sprite_contorno("ghost", e["pos"] + Vector2(0, 8), 110, 134, flip,
+					Color(mod_e.r, mod_e.g, mod_e.b, 0.88 * mod_e.a), esx + onda_g, esy - onda_g)
+				if e["flee"] > 0.0:
+					_texto("!", e["pos"] - Vector2(camera_x + 5, 150), 32, Color(1, 0.95, 0.6))
 			"bat":
-				var fr: String = "bat1" if int(e["t"] * 9.0) % 2 == 0 else "bat2"
-				_sprite_contorno(fr, e["pos"] + Vector2(0, 30), 124, 74, flip, flash)
-			"knight": _sprite_contorno("knight", e["pos"], 132, 168, flip, flash)
+				var fr: String = "bat1" if int(e["t"] * (14.0 if estado_e == "mergulho" else 9.0)) % 2 == 0 else "bat2"
+				_sprite_contorno(fr, e["pos"] + Vector2(0, 30), 124, 74, flip, mod_e, esx, esy)
+				if estado_e == "preparo":
+					_texto("!", e["pos"] - Vector2(camera_x + 5, 66), 34, COR_PERIGO)
+			"knight":
+				_sprite_contorno("knight", e["pos"], 132, 168, flip, mod_e, esx, esy)
+				# pluma do elmo na cor do mundo + escudo erguido no preparo
+				var pluma: Vector2 = e["pos"] - Vector2(camera_x, 168)
+				var cor_pluma: Color = [Color(0.35, 0.9, 0.45), Color(1, 0.75, 0.3),
+					Color(0.45, 0.65, 1), Color(0.75, 0.5, 1),
+					Color(0.55, 0.9, 1), Color(1, 0.35, 0.3)][int(fase_atual()["mundo"])]
+				draw_colored_polygon(PackedVector2Array([pluma + Vector2(-8, 8),
+					pluma + Vector2(-e["dir"] * 40.0, -20 + sin(time * 7.0) * 4.0),
+					pluma + Vector2(-e["dir"] * 16.0, 2),
+					pluma + Vector2(10, 4)]), cor_pluma)
+				if estado_e == "preparo":
+					var esc: Vector2 = e["pos"] - Vector2(camera_x - e["dir"] * 52.0, 92)
+					draw_arc(esc, 40, -PI / 2.0, PI / 2.0, 24, Color(0.75, 0.9, 1), 6.0)
+					_texto("!", e["pos"] - Vector2(camera_x + 5, 196), 36, COR_PERIGO)
 		if e["hp"] < e["hp_max"]:
 			var bw := 64.0
 			var bp: Vector2 = e["pos"] - Vector2(camera_x + bw / 2.0, 128 if e["tipo"] == "knight" else 104)
@@ -1820,23 +2932,46 @@ func _draw_world() -> void:
 	# boss (flash branco ao apanhar; treme no telegrafo)
 	if not boss_defeated:
 		_sombra_blob(boss["pos"], 120.0)
-		var bs: String = Levels.MISSIONS[mission_idx]["boss_sprite"]
+		var f_boss: Dictionary = fase_atual()
+		var bs: String = str(f_boss["boss_sprite"])
 		var bpos: Vector2 = boss["pos"]
 		if boss_active and boss["fase"] == "telegrafo":
 			bpos += Vector2(randf_range(-3, 3), 0)
-		var bflash: Color = Color(2.0, 1.5, 1.5) if boss["hit_t"] > 0.0 else Color.WHITE
+		var tinta_b: Color = f_boss["boss_tinta"]
+		var bflash: Color = Color(2.0, 1.5, 1.5) if boss["hit_t"] > 0.0 and not bool(_op("reduzir_flash")) else tinta_b
 		if boss["enfureceu"]:
-			bflash = Color(bflash.r, bflash.g * 0.82, bflash.b * 0.82)
-		var bsx := 1.0
-		var bsy := 1.0
+			bflash = Color(bflash.r * 1.12, bflash.g * 0.8, bflash.b * 0.8)
+		var esc_b: float = float(f_boss["boss_escala"])
+		var bsx := esc_b
+		var bsy := esc_b
+		# poses por estado via transformacao (sem binario novo)
 		if boss_active and boss["fase"] == "telegrafo":
-			bsy = 0.92 # abaixa e segura a pose: aviso legivel
-			bsx = 1.06
+			bsy = esc_b * 0.9 # abaixa e segura a pose: aviso legivel
+			bsx = esc_b * 1.08
+		elif boss_active and boss["fase"] == "ataque":
+			bsx = esc_b * 1.1
+			bsy = esc_b * 0.94
 		elif boss_active and boss["fase"] == "recuperacao":
-			bsy = 0.94
+			bsy = esc_b * (0.92 + 0.02 * sin(time * 6.0)) # caido, respirando
 			draw_arc(bpos - Vector2(camera_x, 105), 128 + 8 * sin(time * 8.0), 0, TAU, 44,
 				Color(COR_OURO.r, COR_OURO.g, COR_OURO.b, 0.8), 4.0)
+			for k in 3: # estrelinhas girando na cabeca: ABERTO
+				var ang_e: float = time * 5.0 + k * TAU / 3.0
+				_draw_star(bpos - Vector2(camera_x, 238 * esc_b) \
+					+ Vector2(cos(ang_e) * 44.0, sin(ang_e) * 13.0), 11.0, true)
+		else:
+			bsy = esc_b * (1.0 + sin(time * 2.0) * 0.018) # respiracao idle
+		if boss["enfureceu"] and boss_active:
+			# aura de furia: chamas em codigo atras do chefe
+			for k in 7:
+				var ax2: float = bpos.x - camera_x - 130.0 + k * 43.0
+				var alt: float = 60.0 + 46.0 * absf(sin(time * 7.0 + k * 1.8))
+				draw_colored_polygon(PackedVector2Array([
+					Vector2(ax2 - 20, bpos.y), Vector2(ax2, bpos.y - alt - 70.0),
+					Vector2(ax2 + 20, bpos.y)]), Color(1, 0.35, 0.15, 0.4))
+		_draw_acessorio_chefe(str(f_boss["acessorio"]), bpos, esc_b, true)
 		_sprite_contorno(bs, bpos, 345, 238, boss["dir"] < 0, bflash, bsx, bsy)
+		_draw_acessorio_chefe(str(f_boss["acessorio"]), bpos, esc_b, false)
 	# afterimages (pulo duplo / vassoura)
 	for ai in afterimages:
 		_sprite(ai["frame"], ai["pos"], 132, 154, ai["flip"],
@@ -1858,11 +2993,44 @@ func _draw_world() -> void:
 		var h: float = 116.0 if p_crouch else 154.0
 		var respira: float = 1.0 + sin(time * 2.2) * 0.012 if p_ground and abs(p_vel.x) < 20.0 else 1.0
 		var inclina: float = clampf(p_vel.x / 340.0, -1.0, 1.0) * 0.07 if p_ground else clampf(p_vel.y / 1400.0, -0.08, 0.1) * p_facing
+		# capa ondulando atras (procedural: vento + velocidade)
+		var capa_base := p_pos - Vector2(camera_x - p_facing * 20.0, h * 0.78)
+		var capa_pts := PackedVector2Array()
+		for k in 5:
+			var t_c := float(k) / 4.0
+			capa_pts.append(capa_base + Vector2(
+				-p_facing * (14.0 + t_c * (44.0 + absf(p_vel.x) * 0.09)),
+				t_c * h * 0.62 + sin(time * 7.0 - t_c * 4.0) * (4.0 + t_c * 9.0)))
+		for k in range(4, -1, -1):
+			var t_c2 := float(k) / 4.0
+			capa_pts.append(capa_base + Vector2(
+				-p_facing * (2.0 + t_c2 * (30.0 + absf(p_vel.x) * 0.06)),
+				t_c2 * h * 0.58 + 14.0 + sin(time * 7.0 - t_c2 * 4.0 + 0.8) * 7.0))
+		draw_colored_polygon(capa_pts, Color(0.55, 0.14, 0.22, 0.95))
 		_sprite_contorno(frame, p_pos, 132, h, p_facing < 0, Color.WHITE,
 			1.0 + 0.26 * p_squash, (1.0 - 0.26 * p_squash) * respira, inclina)
+		# varinha apontando para a mira (corpo acompanha o cursor/joystick)
+		var mira_dir := Vector2(p_facing, 0)
+		if state == "play":
+			if touch_mode:
+				mira_dir = touch_aim
+			else:
+				var om := p_pos + Vector2(p_facing * 36.0, -88.0)
+				var dm: Vector2 = (get_global_mouse_position() + Vector2(camera_x, 0)) - om
+				if dm.length() > 8.0:
+					mira_dir = dm.normalized()
+		var mao := p_pos - Vector2(camera_x - p_facing * 34.0, 88)
+		var ponta_v := mao + mira_dir * 46.0
+		draw_line(mao, ponta_v, Color(0.45, 0.3, 0.16), 6.0)
+		draw_line(mao, ponta_v, Color(0.65, 0.45, 0.25), 3.0)
+		# piscar: palpebra rapida a cada ~3,4s (idle com vida)
+		if fmod(time, 3.4) < 0.11 and p_ground and absf(p_vel.x) < 30.0:
+			var olho_p := p_pos - Vector2(camera_x - p_facing * 9.0, 126)
+			draw_line(olho_p + Vector2(-7, 0), olho_p + Vector2(7, 0),
+				Color(0.16, 0.1, 0.08), 4.0)
 		# gema da varinha = HUD no corpo: cor do poder, cinza em recarga,
 		# dourado pulsante com a NOVA cheia
-		var gema := p_pos - Vector2(camera_x - p_facing * 44.0, 96)
+		var gema: Vector2 = ponta_v
 		var gcor: Color = Powers.LIST[power_idx]["cor"]
 		if special_meter >= 100.0:
 			gcor = Color(1, 0.85, 0.3, 0.75 + 0.25 * sin(time * 9.0))
@@ -1885,8 +3053,17 @@ func _draw_world() -> void:
 		draw_line(pos - dir_t * 14.0, pos + dir_t * 6.0, s["cor"], 5.0)
 		draw_circle(pos, 3.5, Color.WHITE)
 	for s in enemy_shots:
-		# projetil inimigo: grande, vermelho/magenta, nucleo branco, pulso
 		var pos: Vector2 = s["pos"] - Vector2(camera_x, 0)
+		if str(s.get("tipo", "")) == "onda":
+			var alt_o: float = 54.0 + 14.0 * sin(time * 16.0 + pos.x * 0.08)
+			draw_colored_polygon(PackedVector2Array([
+				pos + Vector2(-30, 20), pos + Vector2(0, -alt_o),
+				pos + Vector2(30, 20)]), Color(1, 0.42, 0.12, 0.92))
+			draw_colored_polygon(PackedVector2Array([
+				pos + Vector2(-16, 20), pos + Vector2(0, -alt_o * 0.62),
+				pos + Vector2(16, 20)]), Color(1, 0.78, 0.3))
+			continue
+		# projetil inimigo: grande, vermelho/magenta, nucleo branco, pulso
 		var pulso: float = 1.0 + 0.16 * sin(time * 18.0 + pos.x * 0.05)
 		draw_circle(pos, 15.0 * pulso, Color(1, 0.15, 0.45, 0.35))
 		draw_circle(pos, 10.5 * pulso, Color(0.08, 0.02, 0.06))
@@ -1942,6 +3119,34 @@ func _popup_telegrafo(pisca: float) -> void:
 			draw_circle(boca, 34, Color(1, 0.25, 0.25, 0.18))
 			draw_circle(boca, 10.0 + 24.0 * prog, Color(1, 0.3, 0.4, pisca))
 			draw_circle(boca, 6.0 + 8.0 * prog, Color.WHITE)
+			_texto("!", boss["pos"] - Vector2(camera_x + 6, 250), 52, Color(1, 0.4, 0.4))
+		"teleporte":
+			var alvo_t := Vector2(float(boss["alvo_x"]) - camera_x, GROUND_Y)
+			draw_arc(alvo_t + Vector2(0, -80), 62, time * 4.0, time * 4.0 + TAU * 0.8, 36,
+				Color(0.8, 0.6, 1, pisca + 0.3), 5.0)
+			draw_line(alvo_t + Vector2(0, -150), alvo_t, Color(0.8, 0.6, 1, 0.5), 3.0)
+			_texto("!", boss["pos"] - Vector2(camera_x + 6, 250), 52, Color(0.85, 0.65, 1))
+		"onda":
+			var ini_o: Vector2 = boss["pos"] - Vector2(camera_x, 18)
+			var fim_o: Vector2 = ini_o + Vector2(boss["dir"] * 640.0, 0)
+			draw_line(ini_o, fim_o, Color(1, 0.45, 0.15, 0.20), 26.0)
+			draw_line(ini_o, ini_o.lerp(fim_o, prog), Color(1, 0.5, 0.2, 0.55), 26.0)
+			_texto("PULE!", ini_o + Vector2(boss["dir"] * 190.0 - 40, -56), 34,
+				Color(1, 0.65, 0.3))
+		"chuva":
+			for cx in boss.get("chuva_xs", []):
+				var alvo_c := Vector2(float(cx) - camera_x, GROUND_Y)
+				draw_circle(alvo_c, 52, Color(1, 0.25, 0.25, 0.16))
+				draw_circle(alvo_c, 52.0 * prog, Color(1, 0.25, 0.25, 0.42))
+				draw_arc(alvo_c, 52, 0, TAU, 32, cor, 3.5)
+				draw_line(alvo_c + Vector2(0, -300), alvo_c + Vector2(0, -60),
+					Color(1, 0.4, 0.4, 0.35), 2.5)
+			_texto("!", boss["pos"] - Vector2(camera_x + 6, 250), 52, Color(1, 0.4, 0.4))
+		"rajada":
+			var boca_r: Vector2 = boss["pos"] - Vector2(camera_x - boss["dir"] * 70, 90)
+			var dir_r: Vector2 = (p_pos + Vector2(0, -60) - (boss["pos"] + Vector2(0, -90))).normalized()
+			draw_line(boca_r, boca_r + dir_r * 420.0, Color(1, 0.3, 0.3, 0.25), 8.0)
+			draw_circle(boca_r, 8.0 + 18.0 * prog, Color(1, 0.35, 0.45, pisca))
 			_texto("!", boss["pos"] - Vector2(camera_x + 6, 250), 52, Color(1, 0.4, 0.4))
 		"reforcos":
 			for k in 2:
@@ -2045,7 +3250,7 @@ func _draw_hud() -> void:
 	draw_rect(nova_bar, Color(0.72, 0.62, 0.35), false, 1.5)
 	_texto("NOVA " + str(int(special_meter)) + "%", Vector2(150, 94), 16,
 		COR_OURO if special_meter >= 100.0 else COR_TEXTO_FRACO)
-	_texto(Levels.MISSIONS[mission_idx]["nome"], Vector2(16, 132), 17,
+	_texto("Fase " + str(mission_idx + 1) + "/76 · " + str(fase_atual()["nome"]), Vector2(16, 132), 17,
 		Color(0.85, 0.9, 1, 0.8))
 	if flying > 0.0:
 		_texto("Vassoura: " + str(int(ceil(flying))) + "s", Vector2(16, 158), 18,
@@ -2091,7 +3296,7 @@ func _draw_hud() -> void:
 		var placa_y: float = VIEW_H - 150.0 if touch_mode else VIEW_H - 178.0
 		var bp := Vector2((VIEW_W - bw) / 2.0, placa_y + 40)
 		_draw_panel(Rect2(bp - Vector2(14, 40), Vector2(bw + 28, 72)))
-		var nome_b: String = Levels.MISSIONS[mission_idx]["boss"].to_upper()
+		var nome_b: String = str(fase_atual()["boss"]).to_upper()
 		_texto(nome_b, Vector2((VIEW_W - _largura(nome_b, 25)) / 2.0, placa_y + 28), 25,
 			Color(1, 0.62, 0.62))
 		if boss["enfureceu"]:
@@ -2150,7 +3355,7 @@ func _draw_hud() -> void:
 		_draw_power_icon(pw2["id"], tr.position + Vector2(30, 22), 16.0, pw2["cor"])
 		_texto(tt, tr.position + Vector2(56, 32), 24, COR_TEXTO)
 	# dicas do tutorial na Missao 1
-	if mission_idx == 0 and state == "play" and stars[0] == 0:
+	if mission_idx == 0 and state == "play" and int(stars[0]) == 0:
 		var dica := ""
 		if p_pos.x < 620.0:
 			dica = "Joystick esquerdo anda - botão PULO pula" if touch_mode \
@@ -2172,23 +3377,26 @@ func _draw_hud() -> void:
 
 
 func _draw_touch_controls() -> void:
-	# opacidade menor quando parado; centro livre; PULO grande
-	var a_esq: float = 0.85 if joy_id != -1 else 0.45
-	var a_dir: float = 0.85 if aim_id != -1 else 0.45
-	draw_circle(joy_center, 74, Color(0.08, 0.08, 0.2, 0.42 * a_esq + 0.12))
-	draw_arc(joy_center, 74, 0, TAU, 40, Color(1, 1, 1, 0.55 * a_esq + 0.1), 3.0)
-	draw_circle(joy_center + joy_knob, 35, Color(0.92, 0.94, 1, 0.6 * a_esq + 0.12))
-	_texto("ANDAR", joy_center + Vector2(-30, 98), 17, Color(1, 1, 1, 0.85 * a_esq + 0.15))
-	draw_circle(aim_center, 74, Color(0.2, 0.08, 0.08, 0.42 * a_dir + 0.12))
-	draw_arc(aim_center, 74, 0, TAU, 40, Color(1, 0.75, 0.45, 0.7 * a_dir + 0.1), 3.0)
-	draw_circle(aim_center + aim_knob, 35,
-		Color(1, 0.55, 0.35, 0.85) if touch_firing else Color(1, 0.8, 0.6, 0.6 * a_dir + 0.12))
-	_texto("MIRAR E ATIRAR", aim_center + Vector2(-62, 98), 17, Color(1, 0.9, 0.8, 0.9 * a_dir + 0.1))
-	var a_pulo: float = 0.9 if touch_jump_held else 0.55
-	draw_circle(jump_btn, 60, Color(0.1, 0.2, 0.12, 0.55 * a_pulo + 0.1))
-	draw_arc(jump_btn, 60, 0, TAU, 40, Color(0.6, 1, 0.7, 0.8 * a_pulo), 3.5)
+	# opacidade menor quando parado; centro livre; PULO grande.
+	# tamanho e opacidade ajustaveis nas Opcoes (salvos).
+	var tam_t: float = float(_op("touch_tamanho"))
+	var opa: float = float(_op("touch_opacidade"))
+	var raio := 74.0 * tam_t
+	var a_esq: float = (0.85 if joy_id != -1 else 0.45) * opa
+	var a_dir: float = (0.85 if aim_id != -1 else 0.45) * opa
+	draw_circle(joy_center, raio, Color(0.08, 0.08, 0.2, 0.42 * a_esq + 0.12 * opa))
+	draw_arc(joy_center, raio, 0, TAU, 40, Color(1, 1, 1, 0.55 * a_esq + 0.1 * opa), 3.0)
+	draw_circle(joy_center + joy_knob, 35.0 * tam_t, Color(0.92, 0.94, 1, 0.6 * a_esq + 0.12 * opa))
+	_texto("ANDAR", joy_center + Vector2(-30, raio + 24), 17, Color(1, 1, 1, 0.85 * a_esq + 0.15 * opa))
+	draw_circle(aim_center, raio, Color(0.2, 0.08, 0.08, 0.42 * a_dir + 0.12 * opa))
+	draw_arc(aim_center, raio, 0, TAU, 40, Color(1, 0.75, 0.45, 0.7 * a_dir + 0.1 * opa), 3.0)
+	draw_circle(aim_center + aim_knob, 35.0 * tam_t,
+		Color(1, 0.55, 0.35, 0.85 * opa) if touch_firing else Color(1, 0.8, 0.6, 0.6 * a_dir + 0.12 * opa))
+	_texto("MIRAR E ATIRAR", aim_center + Vector2(-62, raio + 24), 17, Color(1, 0.9, 0.8, 0.9 * a_dir + 0.1 * opa))
+	var a_pulo: float = (0.9 if touch_jump_held else 0.55) * opa
+	draw_circle(jump_btn, 60.0 * tam_t, Color(0.1, 0.2, 0.12, 0.55 * a_pulo + 0.1 * opa))
+	draw_arc(jump_btn, 60.0 * tam_t, 0, TAU, 40, Color(0.6, 1, 0.7, 0.8 * a_pulo), 3.5)
 	_texto("PULO", jump_btn + Vector2(-_largura("PULO", 26) / 2.0, 9), 26, COR_TEXTO)
-
 
 func _panel() -> void:
 	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.03, 0.02, 0.1, 0.62))
@@ -2196,30 +3404,34 @@ func _panel() -> void:
 
 func _draw_pause() -> void:
 	_panel()
-	_draw_panel(Rect2(276, 96, 600, 470))
-	_center_text("PAUSA", 56, COR_OURO, -178)
-	_center_text(Levels.MISSIONS[mission_idx]["nome"] + "  ·  " + str(score) + " pts  ·  "
-		+ str(crystals_got) + "/" + str(crystals_total) + " cristais", 21, COR_TEXTO_FRACO, -138)
-	_button(Rect2(426, 300, 300, 54), "CONTINUAR")
-	_button(Rect2(426, 366, 300, 54), "MISSÕES")
+	_draw_panel(Rect2(276, 56, 600, 536))
+	_center_text("PAUSA", 52, COR_OURO, -218)
+	_center_text("Fase " + str(mission_idx + 1) + " · " + str(fase_atual()["nome"])
+		+ "  ·  " + str(score) + " pts  ·  "
+		+ str(crystals_got) + "/" + str(crystals_total) + " cristais  ·  "
+		+ _fmt_time(mission_time), 20, COR_TEXTO_FRACO, -180)
+	_center_text(str(Levels.DESAFIO_TEXTO[str(fase_atual()["desafio"])]),
+		19, Color(0.85, 0.95, 1), -150)
+	var rotulos := ["CONTINUAR", "OPÇÕES", "COLEÇÃO", "REINICIAR FASE", "FASES"]
+	for b in rotulos.size():
+		_button(_pause_btn_rect(b), rotulos[b], 26)
 	var linhas := [
 		"PC: A/D anda - Espaço pula - Mouse mira - Botão esquerdo atira",
-		"1 a 8 / Q / E / roda do mouse: troca de poder - M: som - Esc/P: pausa",
+		"1 a 8 / Q / E / roda do mouse: poder - M: som - Esc/P: pausa",
 		"Celular: joystick esquerdo anda - direito mira e atira - PULO pula",
-		"Luz espanta aranha e fantasma! Chefão ABERTO = dano aumentado.",
+		"Luz espanta aranha e fantasma! Chefão ABERTO = dano x1,5.",
 	]
 	for i in linhas.size():
-		_center_text(linhas[i], 19, COR_TEXTO_FRACO, 128 + i * 30)
-
+		_center_text(linhas[i], 18, COR_TEXTO_FRACO, 178 + i * 26)
 
 func _draw_win() -> void:
 	_panel()
 	_draw_panel(Rect2(226, 66, 700, 516))
-	_center_text("MISSÃO COMPLETA!", 54, COR_OURO, -202)
+	_center_text("FASE " + str(mission_idx + 1) + " COMPLETA!", 50, COR_OURO, -202)
 	for st in 3:
 		_draw_star(Vector2(VIEW_W / 2.0 - 70 + st * 70, 192), 30.0, st < win_stars)
 	# checklist das estrelas: o que conseguiu e o que faltou (o "quase" visivel)
-	var par: float = Levels.MISSIONS[mission_idx]["tempo_par"]
+	var par: float = float(fase_atual()["tempo_par"])
 	var faltam_cristais: int = maxi(0, int(ceil(crystals_total * 0.7)) - crystals_got)
 	var linhas := [
 		["★ Vencer o chefão", true],
@@ -2235,15 +3447,21 @@ func _draw_win() -> void:
 			COR_CURA if ok else Color(0.85, 0.75, 0.75))
 	_center_text("Pontos: " + str(score) + "   Combo máximo: x" + str(combo_best)
 		+ ("   Segredo achado!" if secret_got else "   Segredo: não achado"),
-		24, COR_TEXTO, 62)
+		24, COR_TEXTO, 56)
+	_center_text("Tempo: " + _fmt_time(mission_time)
+		+ (" (NOVO RECORDE!)" if recorde_tempo_novo else " (recorde " + _fmt_time(float(best_time[mission_idx])) + ")")
+		+ "   " + ("✓ " if desafio_ok else "✗ ")
+		+ str(Levels.DESAFIO_TEXTO[str(fase_atual()["desafio"])]),
+		21, COR_CURA if desafio_ok else Color(0.85, 0.8, 0.85), 88)
 	if unlocked_now != "":
 		var ul := unlocked_now.split("
 ")
 		for i in ul.size():
-			_center_text(ul[i], 27, COR_CURA, 100 + i * 34)
-	_button(Rect2(426, 470, 300, 56),
-		"ESCOLHER MELHORIA" if first_clear else "CONTINUAR", 26 if first_clear else 30)
-	_center_text("Enter continua", 19, COR_TEXTO_FRACO, 222)
+			_center_text(ul[i], 23, COR_CURA, 104 + i * 25)
+	_button(Rect2(426, 482, 300, 52),
+		"ESCOLHER MELHORIA" if first_clear and bool(fase_atual()["marco"]) else "CONTINUAR",
+		26 if first_clear and bool(fase_atual()["marco"]) else 30)
+	_center_text("Enter continua", 18, COR_TEXTO_FRACO, 232)
 
 
 func _draw_over() -> void:
@@ -2256,14 +3474,14 @@ func _draw_over() -> void:
 	_center_text("Progresso, estrelas e melhorias continuam salvos.",
 		21, COR_TEXTO_FRACO, -58)
 	_button(Rect2(426, 400, 300, 56), "TENTAR DE NOVO")
-	_button(Rect2(426, 468, 300, 50), "MISSÕES", 26)
+	_button(Rect2(426, 468, 300, 50), "FASES", 26)
 	_center_text("R tenta de novo na hora", 19, COR_TEXTO_FRACO, 214)
 
 
 func _draw_upgrade() -> void:
 	_panel()
 	_center_text("ESCOLHA UMA MELHORIA", 50, COR_OURO, -196)
-	_center_text("Ela fica salva e vale para todas as missões", 24, COR_TEXTO_FRACO, -158)
+	_center_text("Ela fica salva e vale para todas as fases", 24, COR_TEXTO_FRACO, -158)
 	var cat_nome := {"ofensiva":"OFENSIVA", "mobilidade":"MOBILIDADE", "defesa":"DEFESA"}
 	var cat_cor := {"ofensiva":Color(1, 0.55, 0.35), "mobilidade":COR_CIANO, "defesa":COR_CURA}
 	for i in upgrade_choices.size():
@@ -2294,16 +3512,16 @@ func _draw_upgrade() -> void:
 					metade += palavras[li] + " "
 				else:
 					resto += palavras[li] + " "
-			_texto(metade.strip_edges(), Vector2(r.get_center().x - _largura(metade.strip_edges(), 19) / 2.0,
-				r.position.y + 192), 19, COR_TEXTO)
-			_texto(resto.strip_edges(), Vector2(r.get_center().x - _largura(resto.strip_edges(), 19) / 2.0,
-				r.position.y + 214), 19, COR_TEXTO)
+			_texto(metade.strip_edges(), Vector2(r.get_center().x - _largura(metade.strip_edges(), 18) / 2.0,
+				r.position.y + 184), 18, COR_TEXTO)
+			_texto(resto.strip_edges(), Vector2(r.get_center().x - _largura(resto.strip_edges(), 18) / 2.0,
+				r.position.y + 205), 18, COR_TEXTO)
 		else:
 			_texto(desc, Vector2(r.get_center().x - _largura(desc, 19) / 2.0,
-				r.position.y + 200), 19, COR_TEXTO)
+				r.position.y + 194), 18, COR_TEXTO)
 		if _up(u["id"]) > 0:
-			_texto("Você já tem x" + str(_up(u["id"])), r.position + Vector2(14, r.size.y - 12),
-				17, Color(0.75, 0.95, 1))
+			_texto("Você já tem x" + str(_up(u["id"])), r.position + Vector2(14, 54),
+				16, Color(0.75, 0.95, 1))
 	_center_text("Toque numa carta ou aperte 1, 2 ou 3", 22, COR_TEXTO_FRACO, 186)
 
 func _draw_upgrade_icon(id: String, c: Vector2, tam: float) -> void:
@@ -2364,21 +3582,23 @@ func _draw_title() -> void:
 		var total_stars := 0
 		for st in stars:
 			total_stars += int(st)
-		var prog := "Progresso: " + str(unlocked + 1) + "/6 missões liberadas - " \
-			+ str(total_stars) + "/18 estrelas - " + str(total_crystals) + " cristais"
+		var prog := "Progresso: " + str(unlocked + 1) + "/76 fases liberadas - " \
+			+ str(total_stars) + "/228 estrelas - " + str(total_crystals) + " cristais"
 		var pw2: float = _largura(prog, 22) + 48.0
 		_draw_panel(Rect2((VIEW_W - pw2) / 2.0, VIEW_H / 2.0 - 56, pw2, 40))
 		_texto(prog, Vector2((VIEW_W - _largura(prog, 22)) / 2.0, VIEW_H / 2.0 - 29),
 			22, Color(0.8, 0.95, 1))
-	_button(Rect2(426, 400, 300, 58), "JOGAR", 32)
-	_button(Rect2(426, 472, 300, 50), "COMO JOGAR", 28)
+	_button(_title_btn_rect(0), "JOGAR", 32)
+	_button(_title_btn_rect(1), "COMO JOGAR", 28)
+	_button(_title_btn_rect(2), "OPÇÕES", 28)
+	_button(_title_btn_rect(3), "COLEÇÃO", 28)
 	_texto(VERSAO + " - Godot", Vector2(18, VIEW_H - 16), 18, COR_TEXTO_FRACO)
 	var frase := "A magia nunca se apaga..."
 	_texto(frase, Vector2(VIEW_W - _largura(frase, 18) - 18, VIEW_H - 16), 18, COR_TEXTO_FRACO)
 	if show_help:
 		_panel()
-		_draw_panel(Rect2(126, 66, 900, 516))
-		_center_text("COMO JOGAR", 48, COR_OURO, -218)
+		_draw_panel(Rect2(126, 36, 900, 576))
+		_center_text("COMO JOGAR", 48, COR_OURO, -248)
 		var linhas := [
 			"PC: A/D anda - Espaço pula - Mouse mira - Botão esquerdo atira",
 			"1 a 8 / Q / E / roda do mouse trocam de poder - Esc pausa - M som",
@@ -2386,8 +3606,10 @@ func _draw_title() -> void:
 			"Celular: joystick esquerdo anda, direito mira e atira, PULO pula.",
 			"Toque na barrinha (topo da tela) para trocar de poder.",
 			"",
-			"Vença a missão para liberar a próxima, um poder novo e uma melhoria.",
-			"Pegue cristais, faça combos e ache o segredo de cada missão!",
+			"76 fases em 6 mundos, cada uma com um chefão diferente!",
+			"Vença para liberar a próxima fase; vença o marco do mundo",
+			"para ganhar um poder novo e uma melhoria.",
+			"O segredo fica atrás da grade: ache a alavanca e use o portal!",
 			"Magia de LUZ espanta aranhas e fantasmas. O escudo do cavaleiro",
 			"barra tiro de frente (BLOQUEIO): acerte por trás ou por cima!",
 			"Chefão com aviso vermelho vai bater: desvie e aproveite o ABERTO!",
@@ -2395,6 +3617,6 @@ func _draw_title() -> void:
 			"Toque ou clique para fechar",
 		]
 		for i in linhas.size():
-			_center_text(linhas[i], 23, COR_TEXTO, -156 + i * 33)
+			_center_text(linhas[i], 23, COR_TEXTO, -186 + i * 33)
 	if msg_t > 0.0:
 		_center_text(msg, 24, Color(1, 0.92, 0.6), 196)

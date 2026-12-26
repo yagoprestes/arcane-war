@@ -1,10 +1,11 @@
 extends RefCounted
 ## Barrinha de poderes do Arcane War.
 ## Para adicionar um poder novo, copie um bloco e ajuste nome/cor/dano/municao.
-## "desbloqueio" = indice da missao que precisa ser VENCIDA para liberar o
-## poder (-1 = ja vem liberado). Varinha, Fogo e Luz comecam liberados
-## (a Luz e essencial ja na Missao 1 para espantar aranhas e fantasmas);
-## os outros chegam um por missao vencida, ate a NOVA antes da final.
+## "desbloqueio" = indice do MUNDO cuja fase-marco (ultima fase do mundo)
+## precisa ser VENCIDA para liberar o poder (-1 = ja vem liberado).
+## Varinha, Fogo e Luz comecam liberados (a Luz e essencial desde a
+## primeira fase para espantar aranhas e fantasmas); os outros chegam um
+## por mundo vencido, ate a NOVA antes do mundo final.
 
 const LIST := [
 	{"id":"varinha","nome":"Varinha","tecla":"1","cor":Color(0.5,0.9,1.0),"dano":10,"cd":0.16,"vel":820.0,"municao":-1,"desbloqueio":-1},

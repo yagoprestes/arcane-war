@@ -399,3 +399,39 @@ inteiro, e `deep_research` não estava disponível.
 - https://www.polygon.com/2020/1/17/21070607/pascals-wager-impressions-ios-android
 - https://butwhytho.net/2020/01/review-pascals-wager-fighting-for-survival-amidst-gothic-horrors/
 - https://androidsc.com/a-look-at-android-platformer-games/
+
+---
+
+## 10. Aplicado na v4.0.0 — 76 fases, 76 chefes (o "próximo passo" da seção 7)
+
+Pedido do Hiago: *"mais 70 fases bem feitas com chefes diferentes"* e
+*"dá o teu máximo"*. A seção 7 virou realidade dentro do limite do código:
+
+- **Estrutura de mundos**: os 6 cenários dele viraram 6 mundos (12/12/13/13/
+  13/13 fases = 76), última fase de cada mundo = marco original com seu
+  chefe principal. Seleção paginada por mundo no kit visual da v3.
+- **Geração curada determinística** (não aleatório preguiçoso): 10 templates
+  de desenho feitos à mão em rotação sem repetir vizinho + parâmetros por
+  fase (elemento, tinta, clima, horário, inimigos, dificuldade crescente) +
+  semente fixa. Cada fase é igual para todo jogador e testável — o teste
+  headless percorre as 76 (travessia, chefe, vitória, desbloqueio).
+- **Beat de fase**: sala-aula do poder/elemento, tensão com ondas
+  roteirizadas, segredo visível-mas-inalcançável atrás de grade com alavanca
+  e portal (o princípio SotN da seção 7), respiro pré-chefão com
+  fogueira/cura/checkpoint, arena do chefe.
+- **Chefes compostos**: repertório de 8 movimentos com telegrafo próprio
+  (salto, investida, cuspe, reforços limitados, teleporte, onda no chão,
+  chuva, rajada), padrão cíclico de 3–4 por chefe, janela ABERTO e fúria que
+  adiciona sem trocar o padrão. Visual: 6 sprites + tinta/escala/acessório em
+  código = 76 combinações distintas, 76 nomes originais.
+- **Som por mundo e intensidade**: 6 temas × exploração/combate/chefão com
+  crossfade, 55 efeitos procedurais, jingles com identidade.
+- **Opções/acessibilidade e Coleção**: escala de interface, contraste,
+  reduzir shake/flash, toque personalizável salvo, tela de progresso
+  (estrelas/228, segredos, desafios, por mundo) e Modo Eclipse (NG+).
+
+**Limite real que continua**: sem arte binária nova, fases do mesmo template
+compartilham o esqueleto e chefes compartilham os 6 sprites-base; desenho
+100% único por fase, sprites com mais frames por chefe/inimigo e camadas de
+cenário separadas exigem arte nova. Toque real em celular físico e som
+audível no aparelho do Hiago também só ele pode confirmar jogando.
