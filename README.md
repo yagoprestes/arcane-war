@@ -40,6 +40,23 @@ a anterior; **estrelas** (1 a 3 por fase), **recordes** de pontos e tempo,
 **desafio opcional** e **segredo** de cada fase ficam salvos — motivo pra
 rejogar. A lista completa dos 76 chefes vive em `scripts/level_data.gd`.
 
+## O que tem de novo (v4.1.0) — chefe de escudo bloqueia: BLOQUEIO!
+
+Você perguntou por que o segundo chefe (Coruja do Eclipse Menor, um
+cavaleiro) não bloqueava com o escudo. Agora bloqueia — e não só ele:
+**18 dos 76 chefes são chefes de escudo** (os 12 de sprite de cavaleiro,
+incluindo o Cavaleiro das Trevas, marco da Vila, e os 6 com acessório de
+armadura, que ganham escudo desenhado em código). Enquanto persegue, com
+o escudo erguido na frente, ele barra tiro frontal mostrando **BLOQUEIO**
+na tela, com faísca e som de escudo — igual ao cavaleiro comum.
+
+Como furar (contra-jogo justo, sem trava): acerte **pelas costas** ou
+**por cima**; no **telegrafo**, no ataque e principalmente na janela
+**ABERTO!** ele baixa o escudo (o escudo some da tela = pode bater, dano
+x1,5 no ABERTO); **explosão, granada e NOVA** (dano de área) furam o
+bloqueio de frente. Chefe de escudo tem 10% menos vida para não virar
+esponja. Chefe sem escudo (aranha, serpente etc.) continua sem bloquear.
+
 ## O que tem de novo (v4.0.0) — 76 fases, 76 chefes
 
 Você pediu *"mais 70 fases bem feitas com chefes diferentes"* e *"dá o teu
@@ -166,8 +183,8 @@ porque exige arte/fase nova.
   cura +20, pausa com os controles escritos, dicas na Missão 1.
 
 Detalhes que você pediu e continuam: mira no cursor, texto **BLOQUEIO**
-quando o escudo do cavaleiro barra seu tiro de frente (acerte por trás ou
-por cima!), **sem trava de matar todos** para avançar, buracos pequenos
+quando o escudo do cavaleiro ou do chefe de escudo barra seu tiro de
+frente (acerte por trás, por cima ou na janela ABERTO!), **sem trava de matar todos** para avançar, buracos pequenos
 com ponte, fantasmas que atravessam obstáculos, vassoura voadora e
 chefões com sprite próprio. A magia de **Luz espanta aranhas e
 fantasmas**; gelo só deixa lento (não congela fantasma).
@@ -264,4 +281,4 @@ fantasmas**; gelo só deixa lento (não congela fantasma).
 - O save fica no navegador/aparelho onde você jogou (PC e celular têm
   progressos separados).
 
-<!-- republicacao v4.0.0 -->
+

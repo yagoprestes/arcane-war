@@ -22,7 +22,7 @@ const WORLD_W := 4400.0 # largura padrao; cada fase define a sua
 const GROUND_Y := 540.0
 const GRAVITY := 1900.0
 const SAVE_PATH := "user://arcane_war_save.cfg"
-const VERSAO := "v4.0.0"
+const VERSAO := "v4.1.0"
 # Paleta reservada (estudo de pixel art): vermelho = perigo, dourado =
 # recompensa/selecao, ciano = interativo/cristal, verde = cura.
 const COR_PERIGO := Color(1.0, 0.16, 0.24)
@@ -455,7 +455,8 @@ func _build_level() -> void:
 		"vel": Vector2.ZERO, "t": 0.0, "dir": -1, "ground": true, "hit_t": 0.0,
 		"fase": "persegue", "ataque": "", "tele_t": 0.0, "tele_total": 0.95,
 		"alvo_x": 0.0, "enfureceu": false, "padrao": f["padrao"], "padrao_i": 0,
-		"reforcos_usados": 0, "chuva_xs": [], "estado_t": 0.0}
+		"reforcos_usados": 0, "chuva_xs": [], "estado_t": 0.0,
+		"escudo": bool(f.get("boss_escudo", false)), "bloqueio_cd": 0.0}
 	boss_active = false
 	boss_defeated = false
 
@@ -496,6 +497,9 @@ func _texto_placa_inicial(f: Dictionary) -> String:
 				return "Lava no chão queima! Pule por cima e não pare."
 	if idx == 0:
 		return "Ande, pule, mire e atire. A Luz (tecla 3) espanta aranha e fantasma!"
+	if bool(f.get("boss_escudo", false)):
+		return "Chefão de escudo: " + str(f["boss"]).split(",")[0] \
+			+ " bloqueia de frente (BLOQUEIO). Acerte pelas costas, por cima ou no ABERTO!"
 	return "Chefão desta fase: " + str(f["boss"]).split(",")[0] + ". Observe o aviso vermelho!"
 
 func _spawn(tipo: String, x: float, y: float) -> void:
@@ -1410,7 +1414,9 @@ func _update_player(delta: float) -> void:
 		som.tocar("chefao")
 		_shake(7.0, 0.4)
 		_banner(str(fase_atual()["boss"]).to_upper(),
-			"Observe o aviso vermelho e desvie!")
+			"Escudo erguido! Acerte pelas costas, por cima ou no ABERTO!"
+			if bool(boss.get("escudo", false))
+			else "Observe o aviso vermelho e desvie!")
 
 func _mira_assistida(dir: Vector2) -> Vector2:
 	# magnetismo leve: inimigo proximo dentro de um cone puxa a mira um pouco
@@ -1470,7 +1476,10 @@ func _shoot(dir: Vector2) -> void:
 					if e["tipo"] in ["spider", "ghost"]:
 						e["flee"] = 3.0 # luz espanta aranhas e fantasmas!
 			if boss_active and _dist_to_segment(boss["pos"] + Vector2(0, -70), origin, end) < 110.0:
-				_damage_boss(dano)
+				if _chefe_bloqueia(dir * 800.0):
+					_bloqueio_chefe(boss["pos"] + Vector2(boss["dir"] * 95.0, -95.0))
+				else:
+					_damage_boss(dano)
 		"nova":
 			special_meter = 0.0
 			som.tocar("nova")
@@ -1866,10 +1875,14 @@ func _update_shots(delta: float) -> void:
 			if not dead and boss_active:
 				if s["pos"].distance_to(boss["pos"] + Vector2(0, -70)) < 105.0:
 					if s["tipo"] == "explosao":
-						_explode(s["pos"], s["dano"], 110.0)
+						_explode(s["pos"], s["dano"], 110.0) # area fura o escudo
+						dead = true
+					elif _chefe_bloqueia(s["vel"]):
+						_bloqueio_chefe(s["pos"])
+						dead = true # escudo para ate o raio perfurante
 					else:
 						_damage_boss(s["dano"])
-					dead = s["tipo"] != "raio"
+						dead = s["tipo"] != "raio"
 		if dead:
 			shots.remove_at(i)
 	for i in range(enemy_shots.size() - 1, -1, -1):
@@ -1906,10 +1919,29 @@ func _explode(pos: Vector2, dano: float, radius: float) -> void:
 	if boss_active and (boss["pos"] + Vector2(0, -70)).distance_to(pos) < radius + 60.0:
 		_damage_boss(dano)
 
+## Chefe de escudo bloqueia tiro FRONTAL enquanto persegue (escudo
+## erguido). No telegrafo, no ataque e na janela ABERTO ele baixa o
+## escudo: e a janela de punicao. Costas, tiro de cima (vel.y forte),
+## explosao/granada/NOVA (dano de area) furam o bloqueio.
+func _chefe_bloqueia(vel: Vector2) -> bool:
+	return boss_active and bool(boss.get("escudo", false)) \
+		and str(boss.get("fase", "")) == "persegue" \
+		and vel.x * float(boss.get("dir", -1)) < 0.0 \
+		and absf(vel.y) < 420.0
+
+func _bloqueio_chefe(pos: Vector2) -> void:
+	_burst(pos, Color(0.8, 0.92, 1.0), 14, 320.0)
+	if float(boss.get("bloqueio_cd", 0.0)) > 0.0:
+		return
+	boss["bloqueio_cd"] = 0.35
+	_popup(boss["pos"] + Vector2(0, -215), "BLOQUEIO", Color(0.65, 0.9, 1.0), 44)
+	_som_extra("escudo")
+
 func _update_boss(delta: float) -> void:
 	if not boss_active:
 		return
 	boss["hit_t"] -= delta
+	boss["bloqueio_cd"] = maxf(0.0, float(boss.get("bloqueio_cd", 0.0)) - delta)
 	boss["estado_t"] = float(boss.get("estado_t", 0.0)) + delta
 	var enfurecido: bool = boss["enfureceu"]
 	boss["dir"] = 1 if p_pos.x > boss["pos"].x else -1
@@ -2972,6 +3004,27 @@ func _draw_world() -> void:
 		_draw_acessorio_chefe(str(f_boss["acessorio"]), bpos, esc_b, true)
 		_sprite_contorno(bs, bpos, 345, 238, boss["dir"] < 0, bflash, bsx, bsy)
 		_draw_acessorio_chefe(str(f_boss["acessorio"]), bpos, esc_b, false)
+		if boss_active and bool(boss.get("escudo", false)) \
+				and str(boss.get("fase", "")) == "persegue":
+			# escudo erguido na frente: postura de bloqueio legivel.
+			# Baixa no telegrafo/ataque/ABERTO (some da tela = pode bater)
+			var dir_e: float = float(boss["dir"])
+			var centro_e := Vector2(bpos.x - camera_x + dir_e * 118.0 * esc_b,
+				bpos.y - 112.0 * esc_b)
+			var pulso_e: float = 0.92 + 0.08 * sin(time * 6.0)
+			var pts_e := PackedVector2Array([
+				centro_e + Vector2(-34, -78) * esc_b * pulso_e,
+				centro_e + Vector2(34, -78) * esc_b * pulso_e,
+				centro_e + Vector2(38, 18) * esc_b * pulso_e,
+				centro_e + Vector2(0, 86) * esc_b * pulso_e,
+				centro_e + Vector2(-38, 18) * esc_b * pulso_e])
+			draw_colored_polygon(pts_e, Color(0.55, 0.62, 0.78, 0.96))
+			draw_polyline(PackedVector2Array([pts_e[0], pts_e[1], pts_e[2],
+				pts_e[3], pts_e[4], pts_e[0]]), Color(0.92, 0.95, 1.0), 5.0)
+			draw_line(centro_e + Vector2(0, -70) * esc_b,
+				centro_e + Vector2(0, 70) * esc_b, COR_OURO, 6.0)
+			draw_circle(centro_e, 13.0 * esc_b, COR_OURO)
+			draw_circle(centro_e, 6.0 * esc_b, Color(0.65, 0.9, 1.0))
 	# afterimages (pulo duplo / vassoura)
 	for ai in afterimages:
 		_sprite(ai["frame"], ai["pos"], 132, 154, ai["flip"],
@@ -3610,8 +3663,9 @@ func _draw_title() -> void:
 			"Vença para liberar a próxima fase; vença o marco do mundo",
 			"para ganhar um poder novo e uma melhoria.",
 			"O segredo fica atrás da grade: ache a alavanca e use o portal!",
-			"Magia de LUZ espanta aranhas e fantasmas. O escudo do cavaleiro",
-			"barra tiro de frente (BLOQUEIO): acerte por trás ou por cima!",
+			"Magia de LUZ espanta aranhas e fantasmas. Escudo (cavaleiro e",
+			"chefão de escudo) barra de frente: BLOQUEIO! Acerte por trás,",
+			"por cima, com explosão/granada/NOVA ou na janela ABERTO!",
 			"Chefão com aviso vermelho vai bater: desvie e aproveite o ABERTO!",
 			"",
 			"Toque ou clique para fechar",

@@ -332,7 +332,15 @@ static func _gerar_fase(idx: int, mundo: int, pos: int, quantas: int) -> Diction
 		chefe_sprite = SPRITES_CHEFE[(idx + mundo * 2) % SPRITES_CHEFE.size()]
 		chefe_tinta = TINTAS_CHEFE[idx % TINTAS_CHEFE.size()]
 		chefe_escala = 0.88 + 0.07 * float(idx % 4)
+	var acessorio: String = ACESSORIOS[idx % ACESSORIOS.size()]
+	# chefe de escudo: sprite de cavaleiro (escudo visivel) ou acessorio
+	# de armadura (escudo desenhado em codigo na frente dele). Bloqueia
+	# tiro frontal enquanto persegue (BLOQUEIO); HP 10% menor para nao
+	# virar esponja, ja que parte dos tiros de frente nao entra.
+	var boss_escudo: bool = chefe_sprite == "boss_knight" or acessorio == "armadura"
 	var boss_hp: float = 225.0 + float(idx) * 7.5 + (95.0 if marco else 0.0)
+	if boss_escudo:
+		boss_hp *= 0.9
 	# padrao proprio: 3-4 movimentos do repertorio, ordem por formula
 	var padrao: Array = []
 	var n_mov := 4 if marco or idx % 2 == 0 else 3
@@ -358,7 +366,7 @@ static func _gerar_fase(idx: int, mundo: int, pos: int, quantas: int) -> Diction
 		"boss": chefe_nome, "boss_sprite": chefe_sprite,
 		"boss_tinta": chefe_tinta, "boss_escala": chefe_escala,
 		"boss_hp": boss_hp, "padrao": padrao,
-		"acessorio": ACESSORIOS[idx % ACESSORIOS.size()],
+		"acessorio": acessorio, "boss_escudo": boss_escudo,
 		"inimigos": mix,
 		"escala_hp": 1.0 + progresso * 1.05,
 		"escala_vel": 1.0 + progresso * 0.30,

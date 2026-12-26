@@ -308,6 +308,91 @@ func _rodar() -> void:
 	ok(g.state == "select" and g.upgrades.size() >= 1, "melhoria escolhida e salva")
 	g.upgrades = {}
 
+	# ---------- BLOQUEIO de chefe de escudo (v4.1) ----------
+	var n_escudo := 0
+	var n_knight := 0
+	for f2 in fases:
+		if bool(f2.get("boss_escudo", false)):
+			n_escudo += 1
+		if str(f2["boss_sprite"]) == "boss_knight":
+			n_knight += 1
+			ok(bool(f2.get("boss_escudo", false)),
+				"chefe cavaleiro bloqueia: fase " + str(int(f2["idx"]) + 1))
+	ok(n_knight == 12 and n_escudo == 18,
+		"18 chefes de escudo (12 cavaleiros + 6 armadura): " + str(n_escudo))
+	ok(bool(fases[1].get("boss_escudo", false))
+		and str(fases[1]["boss"]) == "Coruja do Eclipse Menor",
+		"Fase 2: Coruja do Eclipse Menor e chefe de escudo")
+	ok(not bool(fases[0].get("boss_escudo", false)),
+		"Fase 1: aranha nao tem escudo")
+	g.unlocked = 75
+	g.start_game(1)
+	g.enemies.clear()
+	g.shots.clear()
+	g.p_pos = Vector2(g.arena_x + 60.0, 540)
+	g._update_player(0.016)
+	ok(g.boss_active and bool(g.boss.get("escudo", false)),
+		"Fase 2: chefe de escudo ativo na arena")
+	g.boss["fase"] = "persegue"
+	g.boss["dir"] = -1 # olhando para o jogador, a esquerda
+	g.boss["bloqueio_cd"] = 0.0
+	g.popups.clear()
+	var hp_e: float = g.boss["hp"]
+	g.shots.append({"pos": g.boss["pos"] + Vector2(0, -70), "vel": Vector2(800, 0),
+		"tipo": "varinha", "dano": 10.0, "cor": Color.WHITE, "t": 1.0, "grav": 0.0})
+	g._update_shots(0.001)
+	var viu_bloqueio := false
+	for pp in g.popups:
+		if str(pp["text"]) == "BLOQUEIO":
+			viu_bloqueio = true
+	ok(float(g.boss["hp"]) == hp_e and viu_bloqueio,
+		"BLOQUEIO chefe: tiro frontal barrado com texto na tela")
+	# pelas costas acerta
+	g.shots.append({"pos": g.boss["pos"] + Vector2(0, -70), "vel": Vector2(-800, 0),
+		"tipo": "varinha", "dano": 10.0, "cor": Color.WHITE, "t": 1.0, "grav": 0.0})
+	g._update_shots(0.001)
+	ok(float(g.boss["hp"]) < hp_e, "chefe de escudo: tiro pelas costas acerta")
+	# por cima acerta (vel.y forte)
+	hp_e = float(g.boss["hp"])
+	g.shots.append({"pos": g.boss["pos"] + Vector2(0, -70), "vel": Vector2(200, 700),
+		"tipo": "varinha", "dano": 10.0, "cor": Color.WHITE, "t": 1.0, "grav": 0.0})
+	g._update_shots(0.001)
+	ok(float(g.boss["hp"]) < hp_e, "chefe de escudo: tiro por cima acerta")
+	# explosao (area) fura de frente
+	hp_e = float(g.boss["hp"])
+	g.shots.append({"pos": g.boss["pos"] + Vector2(0, -70), "vel": Vector2(560, 0),
+		"tipo": "explosao", "dano": 10.0, "cor": Color.ORANGE, "t": 1.0, "grav": 0.0})
+	g._update_shots(0.001)
+	ok(float(g.boss["hp"]) < hp_e, "chefe de escudo: explosao de frente fura o bloqueio")
+	# telegrafo: escudo baixo, frontal acerta
+	g.boss["fase"] = "telegrafo"
+	hp_e = float(g.boss["hp"])
+	g.shots.append({"pos": g.boss["pos"] + Vector2(0, -70), "vel": Vector2(800, 0),
+		"tipo": "varinha", "dano": 10.0, "cor": Color.WHITE, "t": 1.0, "grav": 0.0})
+	g._update_shots(0.001)
+	ok(float(g.boss["hp"]) < hp_e, "chefe de escudo: no telegrafo nao bloqueia")
+	# ABERTO: frontal acerta com x1,5
+	g._boss_recuperacao()
+	hp_e = float(g.boss["hp"])
+	g.shots.append({"pos": g.boss["pos"] + Vector2(0, -70), "vel": Vector2(800, 0),
+		"tipo": "varinha", "dano": 10.0, "cor": Color.WHITE, "t": 1.0, "grav": 0.0})
+	g._update_shots(0.001)
+	ok(absf((hp_e - float(g.boss["hp"])) - 15.0) < 0.01,
+		"chefe de escudo: ABERTO frontal acerta x1,5")
+	# chefe sem escudo nao bloqueia (Fase 1, aranha)
+	g.start_game(0)
+	g.enemies.clear()
+	g.shots.clear()
+	g.p_pos = Vector2(g.arena_x + 60.0, 540)
+	g._update_player(0.016)
+	g.boss["fase"] = "persegue"
+	g.boss["dir"] = -1
+	hp_e = float(g.boss["hp"])
+	g.shots.append({"pos": g.boss["pos"] + Vector2(0, -70), "vel": Vector2(800, 0),
+		"tipo": "varinha", "dano": 10.0, "cor": Color.WHITE, "t": 1.0, "grav": 0.0})
+	g._update_shots(0.001)
+	ok(float(g.boss["hp"]) < hp_e, "chefe sem escudo nao bloqueia tiro frontal")
+
 	# ---------- comportamentos de inimigo ----------
 	g.unlocked = 75
 	g.start_game(0)
