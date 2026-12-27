@@ -609,47 +609,37 @@ func _rodar() -> void:
 	g.touch_mode = false
 	g.unlocked = 75
 	g.som_mundo_atual = 0
-	g.start_game(0)
-	g.enemies.clear()
 	var pos_vassoura := Vector2.ZERO
-	for pk in g.pickups:
-		if pk["tipo"] == "vassoura":
-			pos_vassoura = pk["pos"]
-	ok(pos_vassoura != Vector2.ZERO, "vassoura existe como item na fase")
+	for fase_v in 76:
+		g.start_game(fase_v)
+		for pk in g.pickups:
+			if pk["tipo"] == "vassoura":
+				pos_vassoura = pk["pos"]
+		if pos_vassoura != Vector2.ZERO:
+			break
+	g.enemies.clear()
+	ok(pos_vassoura != Vector2.ZERO, "vassoura existe como item em fase de voo")
 	g.p_pos = pos_vassoura + Vector2(0, 55)
 	g._update_pickups()
-	ok(g.flying == 14.0, "pegar a vassoura da 14s de voo")
+	ok(g.flying == g.VOO_DURACAO, "pegar a vassoura da o tempo de voo")
 	var voo_antes: float = g.flying
 	for k in 30:
 		g._update_player(1.0 / 60.0)
-	ok(g.flying < voo_antes and g.flying > 13.0,
+	ok(g.flying < voo_antes and g.flying > g.VOO_DURACAO - 1.0,
 		"tempo de voo diminui voando")
 	g.flying = 0.01
 	g._update_player(1.0 / 60.0)
 	ok(g.flying == 0.0, "voo acaba e devolve o controle (queda normal)")
 
 	# ---------- criar personagem (v4.2) ----------
-	g.personagem = {"nome": "Teste", "capa": 2, "chapeu": 5, "pele": 5,
-		"cabelo": 6, "gema": 3, "acessorio": 2, "criado": true}
+	g.personagem = {"nome": "Teste", "modelo": 4, "capa": 2, "chapeu": 5,
+		"pele": 5, "cabelo": 6, "gema": 3, "acessorio": 2, "criado": true,
+		"roupa": 0, "estilo_chapeu": 0}
 	g._aplicar_personagem()
-	var img_orig: Image = g.tex_mago_original["mage_idle"]
 	var img_nova: Image = g.tex["mage_idle"].get_image()
-	var cor_capa_ok := false
-	var contorno_ok := true
-	for yy in img_orig.get_height():
-		for xx in img_orig.get_width():
-			var po := img_orig.get_pixel(xx, yy)
-			if po.to_rgba32() == Color8(0x80, 0x1c, 0x34).to_rgba32():
-				var pn := img_nova.get_pixel(xx, yy)
-				var esp: Color = g._cor_pers("capa")
-				if absf(pn.r - esp.r) < 0.02 and absf(pn.g - esp.g) < 0.02 \
-						and absf(pn.b - esp.b) < 0.02:
-					cor_capa_ok = true
-			if po.to_rgba32() == Color8(0x18, 0x10, 0x26).to_rgba32():
-				if img_nova.get_pixel(xx, yy).to_rgba32() != po.to_rgba32():
-					contorno_ok = false
-	ok(cor_capa_ok, "recolorizacao troca a cor do manto no sprite")
-	ok(contorno_ok, "contorno escuro do mago nunca e recolorido")
+	ok(img_nova.get_height() == 320 and img_nova.get_width() > 200,
+		"modelo e a foto exata recortada (320px)")
+	ok(not g.has_method("_desenhar_mago"), "sem redesenho: foto exata no jogo")
 	g._save()
 	g.personagem = {"nome": "", "capa": 0, "chapeu": 0, "pele": 0,
 		"cabelo": 0, "gema": 0, "acessorio": 0, "criado": false}
@@ -660,13 +650,13 @@ func _rodar() -> void:
 		"personagem salva e rele do save")
 	# editar: abrir, mudar, voltar sem salvar restaura; salvar persiste
 	g._abrir_criar()
-	g._mudar_pers("capa", 1)
+	g._mudar_pers("modelo", 1)
 	g._fechar_criar(false)
-	ok(int(g.personagem["capa"]) == 2, "voltar sem salvar desfaz a edicao")
+	ok(int(g.personagem["modelo"]) == 4, "voltar sem salvar desfaz a edicao")
 	g._abrir_criar()
-	g._mudar_pers("chapeu", 1)
+	g._mudar_pers("modelo", 1)
 	g._fechar_criar(true)
-	ok(int(g.personagem["chapeu"]) == 6, "salvar persiste a edicao")
+	ok(int(g.personagem["modelo"]) == 5, "salvar persiste a edicao")
 	# jogar uma fase com o personagem
 	g.start_game(0)
 	ok(g.state == "play" and g._nome_mago() == "Teste",
@@ -682,6 +672,214 @@ func _rodar() -> void:
 		"save antigo sem personagem carrega com visual padrao")
 	g.personagem = pers_salvo
 	g._aplicar_personagem()
+
+	# ---------- v4.4: rebalanceamento, criaturas, dificuldade, idioma ----------
+	ok(g.VERSAO == "v4.4.0", "versao v4.4.0")
+	ok(g.CRIATURAS_NOVAS.size() >= 16, "16 criaturas novas (12 + cao/basilisco/dragao/bruxa)")
+	var todas_texturas := true
+	for tipo_n in g.CRIATURAS_NOVAS:
+		if not g.tex_criatura.has(tipo_n):
+			todas_texturas = false
+	ok(todas_texturas, "todas as criaturas novas tem textura cacheada")
+	# cada criatura nova: aparece, ataca/age, morre, fraqueza funciona
+	for tipo_n in g.CRIATURAS_NOVAS:
+		g.start_game(0)
+		g.state = "play"
+		g.enemies.clear()
+		g.ondas.clear()
+		g.p_pos = Vector2(760, g.GROUND_Y)
+		g.p_hp = g.p_hp_max
+		g._spawn(tipo_n, 950.0, g._y_do_tipo(tipo_n))
+		var e_n: Dictionary = g.enemies[g.enemies.size() - 1]
+		e_n["cd"] = 0.0
+		var pos_antes: Vector2 = e_n["pos"]
+		for passo in 90:
+			g._update_enemies(1.0 / 30.0)
+		var agiu: bool = e_n["pos"].distance_to(pos_antes) > 4.0 \
+			or not g.enemy_shots.is_empty() or g.enemies.size() > 1 \
+			or str(e_n.get("estado", "")) != "patrulha"
+		ok(agiu, "criatura age/ataca: " + tipo_n)
+		var fraq: String = str(g.CRIATURAS[tipo_n].get("fraqueza", "varinha"))
+		var hp_antes_f: float = e_n["hp"]
+		e_n["estado"] = "patrulha"
+		g._damage_enemy(e_n, 10.0, Vector2.RIGHT, fraq)
+		var dano_fraq: float = hp_antes_f - float(e_n["hp"])
+		ok(dano_fraq >= 13.0, "fraqueza funciona: " + tipo_n)
+		e_n["hp"] = 5.0
+		e_n["reviveu"] = true
+		g._damage_enemy(e_n, 50.0, Vector2.RIGHT, "luz")
+		ok(bool(e_n.get("morto", false)), "criatura morre: " + tipo_n)
+	# esqueleto revive uma vez (exceto Luz)
+	g.start_game(30)
+	g.state = "play"
+	g.enemies.clear()
+	g._spawn("esqueleto", 900.0, g.GROUND_Y)
+	var e_esq: Dictionary = g.enemies[g.enemies.size() - 1]
+	e_esq["hp"] = 5.0
+	g._damage_enemy(e_esq, 50.0, Vector2.RIGHT, "varinha")
+	ok(not bool(e_esq.get("morto", false)) and str(e_esq["estado"]) == "montando",
+		"esqueleto se monta de novo uma vez")
+	# basilisco: olhar petrifica quem olha, nao quem vira de costas
+	g.start_game(30)
+	g.state = "play"
+	g.enemies.clear()
+	g.p_pos = Vector2(600, g.GROUND_Y)
+	g.p_facing = 1
+	g.p_crouch = false
+	g.flying = 0.0
+	g.petrificado_t = 0.0
+	g._spawn("basilisco", 1000.0, g.GROUND_Y)
+	var e_bas: Dictionary = g.enemies[g.enemies.size() - 1]
+	e_bas["estado"] = "preparo"
+	e_bas["estado_t"] = 0.01
+	g._update_enemies(0.05)
+	ok(g.petrificado_t > 0.0, "olhar do basilisco petrifica quem olha")
+	g.petrificado_t = 0.0
+	g.p_facing = -1
+	e_bas["estado"] = "preparo"
+	e_bas["estado_t"] = 0.01
+	g._update_enemies(0.05)
+	ok(g.petrificado_t <= 0.0, "virar de costas evita o olhar do basilisco")
+	# vassoura rara + moto com item
+	g.unlocked = 75
+	var fases_voo := 0
+	var fases_moto := 0
+	for i in 76:
+		g.start_game(i)
+		for pk in g.pickups:
+			if pk["tipo"] == "vassoura":
+				fases_voo += 1
+			if pk["tipo"] == "moto":
+				fases_moto += 1
+				fases_voo += 1
+	ok(fases_voo >= 8 and fases_voo <= 32,
+		"voo e recompensa em fases especificas (%d/76)" % fases_voo)
+	ok(fases_moto >= 2, "moto voadora aparece em fases especificas (%d)" % fases_moto)
+	g.start_game(6)
+	g.state = "play"
+	var pk_moto := {}
+	for pk in g.pickups:
+		if pk["tipo"] in ["moto", "vassoura"]:
+			pk_moto = pk
+	if not pk_moto.is_empty():
+		g.p_hp = 40.0
+		g.p_pos = pk_moto["pos"] + Vector2(0, 55)
+		g._update_pickups()
+		ok(g.flying > 0.0, "pega veiculo e voa")
+		if str(pk_moto["tipo"]) == "moto":
+			ok(g.p_hp > 40.0, "item no sidecar da moto cura ao pegar")
+		g.flying = 0.01
+		g._update_player(0.05)
+		ok(g.flying <= 0.0, "tempo de voo acaba (pouso)")
+	# itens: pocao/energia/escudo
+	g.start_game(0)
+	g.state = "play"
+	g.p_hp = 40.0
+	g.special_meter = 0.0
+	g.pickups = [{"tipo": "pocao", "pos": g.p_pos + Vector2(0, -55)},
+		{"tipo": "energia", "pos": g.p_pos + Vector2(0, -55)},
+		{"tipo": "escudo", "pos": g.p_pos + Vector2(0, -55)}]
+	g._update_pickups()
+	ok(g.p_hp > 40.0 and g.special_meter >= 25.0 and g.escudo_t > 0.0,
+		"itens pocao/energia/escudo funcionam")
+	var hp_esc: float = g.p_hp
+	g.p_invuln = 0.0
+	g._hurt(30.0)
+	ok(g.p_hp == hp_esc and g.escudo_t <= 0.0, "escudo absorve um golpe")
+	# dificuldade: multiplicadores e troca
+	g.opcoes["dificuldade"] = 0
+	g._apply_upgrades()
+	var vida_facil: float = g.p_hp_max
+	g.start_game(0)
+	var hp_facil: float = g.boss["hp_max"]
+	g.opcoes["dificuldade"] = 2
+	g._apply_upgrades()
+	g.start_game(0)
+	ok(vida_facil > g.p_hp_max and float(g.boss["hp_max"]) > hp_facil * 1.5,
+		"dificuldade muda vida e HP do chefao")
+	ok(g._recompensa_mult() > 1.5, "dificil paga recompensa maior")
+	g.opcoes["dificuldade"] = 1
+	g._apply_upgrades()
+	# idioma: troca aplica e persiste no save
+	g.opcoes["idioma"] = 1
+	ok(g._tr("JOGAR") == "PLAY" and g._tr("BLOQUEIO") == "BLOCKED",
+		"ingles traduz interface e avisos")
+	g.opcoes["idioma"] = 2
+	ok(g._tr("JOGAR") == "JUGAR" and g._tr("ABERTO!") == "¡ABIERTO!",
+		"espanhol traduz interface e avisos")
+	g.opcoes["idioma"] = 0
+	ok(g._tr("JOGAR") == "JOGAR", "portugues e o padrao")
+	# modelos/roupas/chapeus: troca, salva, rele; antigo some
+	for m in 8:
+		g._aplicar_modelo(m)
+		g._aplicar_personagem()
+		ok(g.tex.has("mage_idle") and int(g.personagem["modelo"]) == m,
+			"modelo %d aplica" % (m + 1))
+	ok(not g.tex.has("mage_original"), "personagem antigo nao existe mais")
+	g._aplicar_modelo(6)
+	g.personagem["roupa"] = 3
+	g.personagem["estilo_chapeu"] = 1
+	g._aplicar_personagem()
+	g._save()
+	var modelo_salvo: int = int(g.personagem["modelo"])
+	g.personagem["modelo"] = 0
+	g._load_save()
+	ok(int(g.personagem["modelo"]) == modelo_salvo
+		and int(g.personagem["roupa"]) == 3,
+		"modelo/roupa/chapeu salvam e releem")
+	# save antigo sem modelo entra no Modelo 1 novo
+	var cfg_antigo := ConfigFile.new()
+	cfg_antigo.set_value("progresso", "fases_unlocked", 5)
+	cfg_antigo.set_value("personagem", "nome", "Velho")
+	cfg_antigo.set_value("personagem", "criado", true)
+	cfg_antigo.set_value("personagem", "capa", 0)
+	cfg_antigo.save(g.SAVE_PATH)
+	g._load_save()
+	ok(int(g.personagem["modelo"]) == 0 and g.unlocked == 5,
+		"save antigo sem modelo entra no Modelo 1 sem perder progresso")
+	ok(int(g.opcoes.get("idioma", 0)) == 0
+		and int(g.opcoes.get("dificuldade", 1)) == 1,
+		"save antigo carrega portugues + medio")
+	# magia nasce na ponta da unica varinha em varias direcoes
+	g.start_game(0)
+	g.state = "play"
+	g.p_pos = Vector2(600, g.GROUND_Y)
+	g.p_facing = 1
+	for dir_t in [Vector2.RIGHT, Vector2(0.3, -1).normalized(),
+			Vector2(-1, -0.4).normalized(), Vector2.UP]:
+		g.shots.clear()
+		g.power_idx = 0
+		g.p_shoot_cd = 0.0
+		g._shoot(dir_t)
+		var ponta: Vector2 = g._ponta_varinha(dir_t)
+		ok(not g.shots.is_empty()
+			and g.shots[0]["pos"].distance_to(ponta) < 1.0,
+			"magia nasce na ponta da varinha " + str(dir_t))
+	# defesa opcional completa e recompensa
+	g.start_game(0)
+	g.state = "play"
+	g.defesa = {"x": g.p_pos.x, "ativa": false, "onda": 0, "t": 0.0,
+		"feita": false, "tipo": "defesa"}
+	g.enemies.clear()
+	g._update_defesa(0.1)
+	ok(bool(g.defesa.get("ativa", false)), "defesa opcional ativa no circulo")
+	var score_antes_def: int = g.score
+	for onda_i in 5:
+		g.enemies.clear()
+		g.defesa["t"] = 0.0
+		g._update_defesa(0.1)
+	ok(bool(g.defesa.get("feita", false)) and g.score > score_antes_def,
+		"defesa vencida paga recompensa sem travar avanco")
+	# chefao dragao tem baforada no padrao
+	var dragao_ok := false
+	for f in g.fases:
+		if "Dragão" in str(f["boss"]) and "baforada" in f["padrao"]:
+			dragao_ok = true
+	ok(dragao_ok, "chefe dragao usa baforada de verdade")
+	# som novo
+	ok(g.som.tem_efeito("motor") and g.som.tem_efeito("risada")
+		and g.som.tem_efeito("uivo") and g.som.tem_efeito("baforada"),
+		"sons motor/risada/uivo/baforada existem")
 
 	# restaura o progresso real
 	g.unlocked = salvo["unlocked"]

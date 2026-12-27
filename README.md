@@ -40,6 +40,81 @@ a anterior; **estrelas** (1 a 3 por fase), **recordes** de pontos e tempo,
 **desafio opcional** e **segredo** de cada fase ficam salvos — motivo pra
 rejogar. A lista completa dos 76 chefes vive em `scripts/level_data.gd`.
 
+## O que tem de novo (v4.4.0) — desafio de verdade, criaturas novas, dificuldade, idiomas e 8 modelos
+
+Rebalanceamento sério depois do teste jogando: o loop "mata uns bichos,
+pega a vassoura, chefão fácil" acabou. Medido com `tools/diag_balance.gd`
+(modelo: 55% dos tiros acertando, 65% do tempo em janela útil no chefão):
+chefão da Fase 1 caía em ~10s e agora leva ~25s; inimigos por fase
+13,7 → 35,3 (encontros combinados, emboscadas dos dois lados, elites com
+coroa dourada, mini-chefe no meio de várias fases, defesa opcional com
+recompensa); cura por fase 220 → ~73; vassoura em 76/76 fases → voo
+(vassoura ou **Moto Voadora** com item no sidecar) só em 24/76 fases,
+escondido no alto, com anéis, obstáculos e voadores — não pula a fase.
+Chefão se defende em perseguição (dano reduzido), emenda ataques em
+cadeia na fúria, chama reforços das criaturas do mundo e a janela
+**ABERTO!** ficou um pouco menor; telegrafo continua justo. Munição curta
+e recargas maiores obrigam a trocar de poder e mirar; a NOVA começa
+zerada e é conquistada. Estruturas variam por fase: emboscada,
+plataformas com atiradores, mini-chefe, defesa, subida, ponte, sala de
+ondas opcional e caçada de elites. Avanço continua livre (sem trava de
+matar todos), checkpoint justo, chuva + relâmpago e performance da
+v4.3.0 mantidos.
+
+**Criaturas novas** (desenhadas em código, textura cacheada, fraqueza
+clara de cada uma): Floresta — Lobo de Musgo (investe em matilha; fraco
+a Fogo), Coruja do Eclipse (mergulha; Luz) e Bruxa Voadora; Vila —
+Bruxa do Mercado (poção em arco; Raio), Espantalho (teletransporta;
+Fogo) e Bruxa Voadora; Academia — Livro Voador (páginas; Fogo),
+Armadura Oca (gira a espada, resiste à Varinha; Explosão) e Basilisco;
+Ruínas — Esqueleto (se monta de novo uma vez, exceto Luz/área; Luz),
+Escorpião de Ouro (enterra e surge, só área acerta enterrado; Explosão)
+e Basilisco; Montanhas — Yeti (bola de neve; Fogo), Águia de Gelo
+(rasante; Raio) e Dragão; Fortaleza — Cultista (invoca, bater
+interrompe; Luz), Golem de Lava (rastro de fogo, resiste a Fogo; Gelo),
+**Cão de Três Cabeças** (morde/investe, cospe fogo e uiva chamando
+reforço), Bruxa Voadora e Dragão. Destaques pedidos: **Basilisco** com
+olhar petrificante telegrafado (vire de costas ou agache para evitar),
+**Dragão** de verdade voando com rasante e baforada que deixa o chão
+pegando fogo (também como chefe, com janela ABERTO depois da baforada)
+e **Bruxa Voadora** feia na vassoura (nariz grande, verruga, chapéu
+torto), que mergulha, cospe poção roxa, foge quando apanha e volta
+rindo. Aranha, morcego, fantasma e cavaleiro com **BLOQUEIO** continuam;
+Luz espanta aranha/fantasma e gelo não congela fantasma.
+
+**Dificuldade ao iniciar:** na primeira vez o jogo pede **FÁCIL**
+(vida 120, bichos 72% HP, dano recebido 65%, mais cura, pontos x0,8),
+**MÉDIO** (o padrão desafiador) ou **DIFÍCIL** (bichos 135% HP, dano
+135%, pouca cura, pontos x1,6, telegrafo e ABERTO continuam). Troca no
+título/opções sem perder progresso; a HUD mostra a dificuldade e a
+seleção marca com F/M/D em qual dificuldade a estrela foi conquistada.
+Save antigo carrega em MÉDIO.
+
+**Idiomas:** **PORTUGUÊS, ENGLISH e ESPAÑOL** no título/opções,
+aplicados na hora e salvos — interface inteira traduzida (menus, criar
+personagem, HUD, pausa, vitória, cartas, placas, poderes, BLOQUEIO/
+ABERTO e equivalentes, fases/chefes/criaturas). Save antigo em português.
+
+**Personagem novo:** o mago antigo saiu do jogo de vez. São **8 modelos**
+com a **foto exata** das imagens geradas (recortadas com transparência,
+320px, PNG quantizado embutido em base64 em `scripts/modelos_foto.gd`,
+~239 KB no total): 1 Mago Azul Clássico, 2 Mago Vermelho de Capuz,
+3 Mago Roxo Arcano, 4 Mago de Armadura e Coroa, 5 Maga Azul Clássica,
+6 Maga Vermelha de Capuz, 7 Maga Roxa Arcana e 8 Maga de Armadura e
+Coroa. Na criação escolhe o modelo e a cor da gema/efeito; a prévia
+mostra a foto grande e no tamanho real da fase. A **varinha da foto é a
+única varinha** e **toda magia nasce na gema dela** (posição calculada
+por modelo, espelhada ao virar); o braço da foto não gira com a mira —
+o projétil sai da gema na direção do cursor. Animação procedural por
+cima (bob, squash/stretch, inclinação). Save sem modelo entra no
+Modelo 1, sem perder progresso.
+
+**Itens coletáveis:** poção de vida, cristal de energia (NOVA), escudo
+temporário (absorve um golpe), munição e cristais — nas fases, nos
+trechos de voo e como recompensa de elite/mini-chefe/defesa. A Moto
+Voadora vem com poção no sidecar. Item é recompensa conquistada, não
+cura infinita.
+
 ## O que tem de novo (v4.3.0) — performance + chuva com relâmpago
 
 Correção de FPS sem remover conteúdo (76 fases/chefes, criar

@@ -7,7 +7,7 @@ config_version=5
 [application]
 
 config/name="Arcane War - A Guerra dos Magos"
-config/description="Run-and-gun 2D pixel art: mago de combate contra a Ordem do Eclipse."
+config/description="Acao e plataforma 2D em pixel art: mago de combate contra a Ordem do Eclipse."
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.2", "GL Compatibility")
 config/icon="res://icon.svg"

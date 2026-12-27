@@ -39,7 +39,7 @@ const TOTAL_FASES := 76
 # cada fase do mundo.
 const MUNDOS := [
 	{"nome":"Floresta dos Sussurros", "fundo":"floresta", "fases":12,
-		"elemento":"teia", "boss":"Aranha Demoníaca", "boss_sprite":"boss_spider",
+		"elemento":"teia", "criaturas":["lobo_musgo", "coruja_eclipse", "bruxa_voadora"], "boss":"Aranha Demoníaca", "boss_sprite":"boss_spider",
 		"inimigos":["spider","bat","ghost","spider","knight","bat"],
 		"solo_topo":Color(0.32, 0.62, 0.42), "solo_corpo":Color(0.16, 0.24, 0.30),
 		"solo_linha":Color(0.10, 0.16, 0.22),
@@ -52,7 +52,7 @@ const MUNDOS := [
 			"Urso de Pedra Verde","Sapo Rei do Brejo","Raposa de Brasas",
 			"Árvore Vingativa","Morcego Ancião"]},
 	{"nome":"Vila de Eldoria", "fundo":"vila", "fases":12,
-		"elemento":"telhado", "boss":"Cavaleiro das Trevas", "boss_sprite":"boss_knight",
+		"elemento":"telhado", "criaturas":["bruxa_mercado", "espantalho", "bruxa_voadora"], "boss":"Cavaleiro das Trevas", "boss_sprite":"boss_knight",
 		"inimigos":["knight","bat","spider","knight","ghost","bat"],
 		"solo_topo":Color(0.78, 0.62, 0.45), "solo_corpo":Color(0.38, 0.30, 0.34),
 		"solo_linha":Color(0.26, 0.20, 0.26),
@@ -63,9 +63,9 @@ const MUNDOS := [
 		"chefes":["Capitão da Guarda Sombria","Bruxa do Mercado","Gárgula do Telhado",
 			"Mestre das Marionetes","Duende do Poço","Ferreiro Possuído",
 			"Ladrão de Sombras","Carrasco da Praça","Alquimista Louco",
-			"Cavaleiro Enferrujado","Cão de Guerra do Eclipse"]},
+			"Cavaleiro Enferrujado","Cão de Três Cabeças"]},
 	{"nome":"Academia Arcana", "fundo":"academia", "fases":13,
-		"elemento":"runa", "boss":"Guardião da Academia", "boss_sprite":"boss_guardian",
+		"elemento":"runa", "criaturas":["livro_voador", "armadura_oca", "basilisco"], "boss":"Guardião da Academia", "boss_sprite":"boss_guardian",
 		"inimigos":["ghost","knight","bat","ghost","spider","knight"],
 		"solo_topo":Color(0.55, 0.62, 0.78), "solo_corpo":Color(0.24, 0.27, 0.42),
 		"solo_linha":Color(0.16, 0.18, 0.32),
@@ -79,7 +79,7 @@ const MUNDOS := [
 			"Coruja Professora","Aluno Proibido","Relógio Guardião",
 			"Serpente de Tinta","Diretor Fantasma","Armadura Encantada"]},
 	{"nome":"Ruínas Antigas", "fundo":"ruinas", "fases":13,
-		"elemento":"espinhos", "boss":"Feiticeiro das Trevas", "boss_sprite":"boss_sorcerer",
+		"elemento":"espinhos", "criaturas":["esqueleto", "escorpiao_ouro", "basilisco"], "boss":"Feiticeiro das Trevas", "boss_sprite":"boss_sorcerer",
 		"inimigos":["ghost","spider","ghost","bat","knight","ghost"],
 		"solo_topo":Color(0.62, 0.52, 0.80), "solo_corpo":Color(0.30, 0.24, 0.44),
 		"solo_linha":Color(0.20, 0.15, 0.34),
@@ -90,10 +90,10 @@ const MUNDOS := [
 			"Trono do Feiticeiro"],
 		"chefes":["Sacerdote do Eclipse","Escorpião de Ouro","Múmia Real",
 			"Esfinge Menor","Guardião da Cripta","Cultista Supremo",
-			"Golem de Obsidiana","Rainha Esquecida","Serpente do Templo",
+			"Golem de Obsidiana","Rainha Esquecida","Basilisco",
 			"Oráculo Cego","Cavaleiro Sem Cabeça","Colosso Rachado"]},
 	{"nome":"Montanhas de Drakmor", "fundo":"montanhas", "fases":13,
-		"elemento":"gelo", "boss":"Serpente do Gelo", "boss_sprite":"boss_serpent",
+		"elemento":"gelo", "criaturas":["yeti", "aguia_gelo", "dragao"], "boss":"Serpente do Gelo", "boss_sprite":"boss_serpent",
 		"inimigos":["bat","ghost","bat","spider","knight","bat"],
 		"solo_topo":Color(0.92, 0.96, 1.0), "solo_corpo":Color(0.30, 0.38, 0.58),
 		"solo_linha":Color(0.20, 0.26, 0.46),
@@ -107,7 +107,7 @@ const MUNDOS := [
 			"Troll da Neve","Espírito da Tempestade","Urso Polar Corrompido",
 			"Cavaleiro Congelado","Rainha da Nevasca","Dragão Jovem de Gelo"]},
 	{"nome":"Fortaleza do Eclipse", "fundo":"fortaleza", "fases":13,
-		"elemento":"lava", "boss":"Nyxaroth, a Entidade Ancestral", "boss_sprite":"boss_nyxaroth",
+		"elemento":"lava", "criaturas":["cultista", "golem_lava", "cao_tres_cabecas", "bruxa_voadora", "dragao"], "boss":"Nyxaroth, a Entidade Ancestral", "boss_sprite":"boss_nyxaroth",
 		"inimigos":["knight","ghost","spider","knight","ghost","bat"],
 		"solo_topo":Color(0.72, 0.34, 0.30), "solo_corpo":Color(0.26, 0.18, 0.30),
 		"solo_linha":Color(0.17, 0.11, 0.22),
@@ -142,6 +142,22 @@ const MISSIONS := [
 # Repertorio de movimentos de chefao. Cada chefe compoe 3-4 destes (ordem
 # propria); todos tem telegrafo justo, janela ABERTO e furia que acelera
 # sem trocar o padrao.
+# Estrutura de encontro da fase (v4.4.0): quebra o loop repetitivo.
+# Cada fase gira uma estrutura diferente; o main.gd monta encontros,
+# mini-chefe, defesa opcional, trecho de voo etc. a partir dela.
+const ESTRUTURAS := ["emboscada", "plataformas", "mini_chefe", "defesa",
+	"subida", "ponte", "ondas_opcional", "cacada"]
+const ESTRUTURA_TEXTO := {
+	"emboscada":"Emboscadas dos dois lados",
+	"plataformas":"Atiradores nas plataformas",
+	"mini_chefe":"Mini-chefe no meio da fase",
+	"defesa":"Círculo de defesa opcional (recompensa)",
+	"subida":"Subida com voadores",
+	"ponte":"Ponte estreita sob fogo",
+	"ondas_opcional":"Sala de ondas opcional (recompensa)",
+	"cacada":"Caçada: elites à solta",
+}
+
 const REPERTORIO := ["salto", "investida", "cuspe", "reforcos",
 	"teleporte", "onda", "chuva", "rajada"]
 
@@ -338,9 +354,12 @@ static func _gerar_fase(idx: int, mundo: int, pos: int, quantas: int) -> Diction
 	# tiro frontal enquanto persegue (BLOQUEIO); HP 10% menor para nao
 	# virar esponja, ja que parte dos tiros de frente nao entra.
 	var boss_escudo: bool = chefe_sprite == "boss_knight" or acessorio == "armadura"
-	var boss_hp: float = 225.0 + float(idx) * 7.5 + (95.0 if marco else 0.0)
+	# v4.4.0: chefao com presenca (antes: Fase 1 caia em ~10s realistas).
+	# A luta dura porque ele ataca mais, se defende e pune erro -- o HP
+	# maior vem junto de ritmo/defesa no main.gd, nao e so barra grande.
+	var boss_hp: float = 430.0 + float(idx) * 8.0 + (180.0 if marco else 0.0)
 	if boss_escudo:
-		boss_hp *= 0.9
+		boss_hp *= 0.92
 	# padrao proprio: 3-4 movimentos do repertorio, ordem por formula
 	var padrao: Array = []
 	var n_mov := 4 if marco or idx % 2 == 0 else 3
@@ -350,11 +369,30 @@ static func _gerar_fase(idx: int, mundo: int, pos: int, quantas: int) -> Diction
 		padrao.append(REPERTORIO[(ini + k * passo) % REPERTORIO.size()])
 	if marco and "reforcos" not in padrao:
 		padrao[padrao.size() - 1] = "reforcos"
-	# mistura de inimigos rodada pela posicao na fase
+	# mistura de inimigos rodada pela posicao na fase; as 2 criaturas
+	# novas do mundo entram aos poucos (1a a partir da 2a fase, 2a a
+	# partir da 5a) para o jogador encontrar bicho novo ao avancar
 	var mix: Array = []
 	var base_mix: Array = md["inimigos"]
 	for k in base_mix.size():
 		mix.append(base_mix[(k + pos) % base_mix.size()])
+	var criaturas: Array = md.get("criaturas", [])
+	# criaturas do mundo entram aos poucos: bicho novo ao avancar
+	var limiares := [1, 4, 7, 9, 10]
+	for ci in criaturas.size():
+		if pos >= limiares[mini(ci, limiares.size() - 1)]:
+			mix.append(criaturas[ci])
+			mix.append(criaturas[ci])
+	if marco:
+		for c in criaturas:
+			mix.append(c)
+	# chefe dragao de verdade: baforada entra no padrao dele
+	if "Dragão" in chefe_nome and "baforada" not in padrao:
+		padrao[0] = "baforada"
+	var estrutura: String = ESTRUTURAS[(idx + mundo * 3) % ESTRUTURAS.size()]
+	# vassoura NAO e garantida: recompensa em ~1/4 das fases, com trecho
+	# de voo desenhado (aneis/obstaculos/voadores), nunca colada no chefao
+	var tem_vassoura: bool = idx % 4 == 2 or estrutura == "subida"
 	return {
 		"idx": idx, "mundo": mundo, "pos": pos, "marco": marco,
 		"nome": md["nome"] + " — " + md["epitetos"][pos],
@@ -368,9 +406,15 @@ static func _gerar_fase(idx: int, mundo: int, pos: int, quantas: int) -> Diction
 		"boss_hp": boss_hp, "padrao": padrao,
 		"acessorio": acessorio, "boss_escudo": boss_escudo,
 		"inimigos": mix,
-		"escala_hp": 1.0 + progresso * 1.05,
-		"escala_vel": 1.0 + progresso * 0.30,
-		"tempo_par": largura / 55.0 + 28.0,
+		"criaturas": criaturas,
+		"estrutura": estrutura,
+		"tem_vassoura": tem_vassoura,
+		"tem_moto": tem_vassoura and idx % 8 == 6,
+		"pressao": 1.0 + float(mundo) * 0.16 + float(pos) * 0.035,
+		"escala_hp": 1.05 + progresso * 0.95,
+		"escala_vel": 1.08 + progresso * 0.42,
+		"escala_dano": 1.0 + progresso * 0.85,
+		"tempo_par": largura / 42.0 + 55.0,
 		"tinta": TINTAS[(idx + mundo) % TINTAS.size()],
 		"clima": _clima_do_mundo(mundo, idx),
 		"horario": HORARIOS[(idx + mundo * 3) % HORARIOS.size()],

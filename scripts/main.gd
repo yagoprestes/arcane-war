@@ -16,6 +16,8 @@ const Powers = preload("res://scripts/powers.gd")
 const Levels = preload("res://scripts/level_data.gd")
 const SomScript = preload("res://scripts/som.gd")
 const VassouraRender = preload("res://scripts/vassoura_render.gd")
+const I18n = preload("res://scripts/i18n.gd")
+const ModelosFoto = preload("res://scripts/modelos_foto.gd")
 
 const VIEW_W := 1152.0
 const VIEW_H := 648.0
@@ -23,7 +25,7 @@ const WORLD_W := 4400.0 # largura padrao; cada fase define a sua
 const GROUND_Y := 540.0
 const GRAVITY := 1900.0
 const SAVE_PATH := "user://arcane_war_save.cfg"
-const VERSAO := "v4.3.0"
+const VERSAO := "v4.4.0"
 # Paleta reservada (estudo de pixel art): vermelho = perigo, dourado =
 # recompensa/selecao, ciano = interativo/cristal, verde = cura.
 const COR_PERIGO := Color(1.0, 0.16, 0.24)
@@ -33,6 +35,53 @@ const COR_CURA := Color(0.30, 0.95, 0.55)
 const COR_PAINEL := Color(0.05, 0.06, 0.13, 0.82)
 const COR_TEXTO := Color(0.96, 0.96, 1.0)
 const COR_TEXTO_FRACO := Color(0.78, 0.82, 0.95)
+# ---- v4.4.0: balanceamento serio + dificuldade + criaturas ----
+const CURA_ITEM := 30.0
+const CURA_CHECKPOINT := 8.0
+const CURA_RESPIRO := 30.0
+const VOO_DURACAO := 9.0
+const DIFICULDADES := [
+	{"nome":"FÁCIL", "hp_inimigo":0.72, "dano_inimigo":0.65, "vel_inimigo":0.88,
+		"hp_chefe":0.75, "ritmo_chefe":1.25, "telegrafo":1.15, "densidade":0.75,
+		"cura":1.5, "recompensa":0.8, "vida_jogador":120.0,
+		"desc":"Para aprender, com mais cura."},
+	{"nome":"MÉDIO", "hp_inimigo":1.0, "dano_inimigo":1.0, "vel_inimigo":1.0,
+		"hp_chefe":1.0, "ritmo_chefe":1.0, "telegrafo":1.0, "densidade":1.0,
+		"cura":1.0, "recompensa":1.0, "vida_jogador":100.0,
+		"desc":"Erro custa caro."},
+	{"nome":"DIFÍCIL", "hp_inimigo":1.35, "dano_inimigo":1.35, "vel_inimigo":1.12,
+		"hp_chefe":1.35, "ritmo_chefe":0.80, "telegrafo":0.90, "densidade":1.30,
+		"cura":0.65, "recompensa":1.6, "vida_jogador":100.0,
+		"desc":"Brutal mas justo: pontos x1,6."},
+]
+# 12 criaturas novas (2 por mundo) + as 4 originais. "fraqueza" = poder
+# que bate mais forte (contra-jogo); "resiste" = poder fraco contra ela.
+const CRIATURAS := {
+	"spider":{"nome":"Aranha","hp":55.0,"dano":16.0,"raio":46.0,"larg":142.0,"alt":96.0,"fraqueza":"luz","mult_fraqueza":1.5},
+	"bat":{"nome":"Morcego","hp":38.0,"dano":15.0,"raio":42.0,"larg":124.0,"alt":74.0,"fraqueza":"raio","mult_fraqueza":1.4},
+	"ghost":{"nome":"Fantasma","hp":52.0,"dano":18.0,"raio":44.0,"larg":110.0,"alt":134.0,"fraqueza":"luz","mult_fraqueza":1.6},
+	"knight":{"nome":"Cavaleiro","hp":130.0,"dano":22.0,"raio":52.0,"larg":132.0,"alt":168.0,"fraqueza":"explosao","mult_fraqueza":1.4},
+	"lobo_musgo":{"nome":"Lobo de Musgo","hp":62.0,"dano":18.0,"raio":48.0,"larg":150.0,"alt":92.0,"fraqueza":"fogo","mult_fraqueza":1.6},
+	"coruja_eclipse":{"nome":"Coruja do Eclipse","hp":48.0,"dano":17.0,"raio":44.0,"larg":132.0,"alt":96.0,"fraqueza":"luz","mult_fraqueza":1.6},
+	"bruxa_mercado":{"nome":"Bruxa do Mercado","hp":66.0,"dano":19.0,"raio":44.0,"larg":116.0,"alt":150.0,"fraqueza":"raio","mult_fraqueza":1.5},
+	"espantalho":{"nome":"Espantalho","hp":78.0,"dano":20.0,"raio":46.0,"larg":124.0,"alt":168.0,"fraqueza":"fogo","mult_fraqueza":1.7},
+	"livro_voador":{"nome":"Livro Voador","hp":50.0,"dano":17.0,"raio":44.0,"larg":128.0,"alt":92.0,"fraqueza":"fogo","mult_fraqueza":1.6},
+	"armadura_oca":{"nome":"Armadura Oca","hp":150.0,"dano":24.0,"raio":54.0,"larg":140.0,"alt":172.0,"fraqueza":"explosao","mult_fraqueza":1.5,"resiste":"varinha"},
+	"esqueleto":{"nome":"Esqueleto","hp":64.0,"dano":19.0,"raio":44.0,"larg":112.0,"alt":156.0,"fraqueza":"luz","mult_fraqueza":1.7},
+	"escorpiao_ouro":{"nome":"Escorpião de Ouro","hp":84.0,"dano":23.0,"raio":50.0,"larg":156.0,"alt":92.0,"fraqueza":"explosao","mult_fraqueza":1.5},
+	"yeti":{"nome":"Yeti","hp":140.0,"dano":24.0,"raio":56.0,"larg":150.0,"alt":176.0,"fraqueza":"fogo","mult_fraqueza":1.6},
+	"aguia_gelo":{"nome":"Águia de Gelo","hp":56.0,"dano":19.0,"raio":46.0,"larg":156.0,"alt":92.0,"fraqueza":"raio","mult_fraqueza":1.6},
+	"cultista":{"nome":"Cultista","hp":72.0,"dano":20.0,"raio":44.0,"larg":116.0,"alt":156.0,"fraqueza":"luz","mult_fraqueza":1.6},
+	"cao_tres_cabecas":{"nome":"Cão de Três Cabeças","hp":190.0,"dano":26.0,"raio":58.0,"larg":190.0,"alt":150.0,"fraqueza":"luz","mult_fraqueza":1.5},
+	"basilisco":{"nome":"Basilisco","hp":175.0,"dano":25.0,"raio":56.0,"larg":196.0,"alt":150.0,"fraqueza":"luz","mult_fraqueza":1.6},
+	"dragao":{"nome":"Dragão","hp":230.0,"dano":28.0,"raio":62.0,"larg":220.0,"alt":170.0,"fraqueza":"gelo","mult_fraqueza":1.6,"resiste":"fogo"},
+	"bruxa_voadora":{"nome":"Bruxa Voadora","hp":62.0,"dano":19.0,"raio":46.0,"larg":170.0,"alt":110.0,"fraqueza":"raio","mult_fraqueza":1.5},
+	"golem_lava":{"nome":"Golem de Lava","hp":170.0,"dano":26.0,"raio":58.0,"larg":156.0,"alt":180.0,"fraqueza":"gelo","mult_fraqueza":1.7,"resiste":"fogo"},
+}
+const CRIATURAS_NOVAS := ["lobo_musgo","coruja_eclipse","bruxa_mercado",
+	"espantalho","livro_voador","armadura_oca","esqueleto","escorpiao_ouro",
+	"yeti","aguia_gelo","cultista","golem_lava","cao_tres_cabecas",
+	"basilisco","dragao","bruxa_voadora"]
 
 var tex := {}
 var font: Font
@@ -52,6 +101,7 @@ var stars: Array = [] # estrelas por fase (76)
 var best_score: Array = [] # recorde de pontos por fase
 var best_time: Array = [] # recorde de tempo por fase (0 = sem recorde)
 var segredos: Array = [] # segredo achado por fase (bool)
+var estrelas_dificuldade: Array = [] # maior dificuldade vencida por fase (-1 nenhuma)
 var desafios_done: Array = [] # desafio opcional cumprido por fase (bool)
 var upgrades := {} # id -> quantidade
 var total_crystals := 0
@@ -61,10 +111,13 @@ var modo_eclipse := false
 var opcoes := {"ui_escala": 1.0, "contraste": false, "reduzir_shake": false,
 	"reduzir_flash": false, "touch_opacidade": 1.0, "touch_tamanho": 1.0,
 	"touch_invertido": false, "volume_musica": -6.0, "volume_efeitos": 0.0,
-	"qualidade": 0} # 0 automatica, 1 alta, 2 leve
+	"qualidade": 0, "dificuldade": 1, "dificuldade_escolhida": false, "idioma": 0}
+# 0 qualidade automatica, 1 alta, 2 leve; dificuldade 0 FACIL 1 MEDIO 2 DIFICIL
 var som_mundo_atual := -1
 # ---- performance (v4.3.0): caches e qualidade automatica ----
 var tex_silhueta := {} # nome -> textura silhueta escura (contorno barato)
+var tex_criatura := {} # criaturas novas desenhadas em codigo, cacheadas
+var tex_criatura_sil := {}
 var tex_vassoura: Texture2D # vassoura detalhada cacheada (1 desenho)
 var tex_vassoura_sil: Texture2D # idem, silhueta do titulo
 var _vassoura_gerando := false
@@ -102,7 +155,14 @@ var p_jumps := 0 # pulos usados no ar (pulo duplo)
 var flying := 0.0
 var vassoura_inclina := 0.0 # inclinacao suave da vassoura no voo
 var _vass_silhueta := false # desenho da vassoura em silhueta (titulo)
-var special_meter := 35.0
+var special_meter := 0.0 # NOVA conquistada, nao vem de graca
+var veiculo := "vassoura" # vassoura | moto (trecho de voo)
+var escudo_t := 0.0 # escudo temporario (item)
+var petrificado_t := 0.0 # olhar do basilisco
+var rastros_lava: Array = [] # golem de lava {pos, t}
+var tex_moto: Texture2D
+var tex_roupa: Texture2D
+var tex_chapeu_estilo: Texture2D
 var p_kb := Vector2.ZERO
 
 var power_idx := 0
@@ -146,6 +206,10 @@ var arena_x := 3580.0
 var respiro_x := 3420.0
 var ondas: Array = [] # ondas roteirizadas pendentes {gatilho, quantos, dx}
 var zonas: Array = [] # zonas do elemento do mundo {x, w, tipo}
+var aneis_voo: Array = [] # aneis do trecho de voo {pos, pego}
+var obstaculos_voo: Array = [] # esferas de espinhos no trecho de voo {pos}
+var defesa := {} # circulo de defesa/ondas opcional (sem trava)
+var mini_chefe_pos := Vector2.ZERO
 var placas: Array = [] # placas de tutorial/sala-aula {x, texto}
 var checkpoints_fase: Array = []
 var checkpoint_idx := -1
@@ -252,7 +316,8 @@ const PERS_CORES := {
 		["Branco", Color(0.91, 0.91, 0.94)],
 		["Azul", Color(0.23, 0.42, 0.85)],
 		["Rosa", Color(0.91, 0.48, 0.69)],
-		["Verde", Color(0.23, 0.65, 0.33)]],
+		["Verde", Color(0.23, 0.65, 0.33)],
+		["Roxo", Color(0.45, 0.25, 0.75)]],
 	"gema": [["Ciano", Color(0.47, 0.90, 1.0)],
 		["Roxa", Color(0.61, 0.36, 1.0)],
 		["Dourada", Color(1.0, 0.79, 0.23)],
@@ -267,21 +332,43 @@ const PERS_ACESSORIOS := ["Nenhum", "Cachecol", "Estrela no chapéu",
 const PERS_NOMES := ["Kael", "Luna", "Théo", "Morgana", "Finn", "Aurora",
 	"Ravi", "Serena", "Dante", "Iris", "Otto", "Vera", "Hugo", "Nina",
 	"Elio", "Maya", "Gael", "Cora", "Ivo", "Lia"]
-const PERS_LINHAS := ["nome", "capa", "chapeu", "pele", "cabelo", "gema",
-	"acessorio"]
-const PERS_ROTULOS := {"nome": "Nome", "capa": "Manto",
+const PERS_ROUPAS := ["Manto Clássico", "Armadura Leve",
+	"Túnica de Viajante", "Casaco Arcano", "Manto de Capuz",
+	"Robe de Batalha"]
+const PERS_CHAPEUS := ["Chapéu Pontudo", "Aba Larga", "Capuz",
+	"Coroa Arcana", "Chapéu com Pena", "Elmo Leve", "Gorro de Viajante"]
+const PERS_MODELOS := ["Modelo 1 · Mago Azul Clássico",
+	"Modelo 2 · Mago Vermelho de Capuz", "Modelo 3 · Mago Roxo Arcano",
+	"Modelo 4 · Mago de Armadura e Coroa",
+	"Modelo 5 · Maga Azul Clássica", "Modelo 6 · Maga Vermelha de Capuz",
+	"Modelo 7 · Maga Roxa Arcana", "Modelo 8 · Maga de Armadura e Coroa"]
+# presets dos 4 modelos (referencias do Hiago, desenho em codigo):
+# roupa, estilo_chapeu, capa, chapeu, pele, cabelo, gema, acessorio
+const PERS_MODELO_PRESET := [
+	[0, 0, 2, 6, 0, 2, 0, 3],
+	[4, 2, 0, 1, 0, 1, 7, 0],
+	[3, 1, 1, 0, 0, 1, 1, 4],
+	[1, 3, 7, 7, 0, 0, 3, 3],
+	[0, 0, 2, 6, 0, 0, 0, 3],
+	[4, 2, 0, 1, 0, 1, 7, 0],
+	[3, 1, 1, 0, 0, 8, 1, 4],
+	[1, 3, 7, 7, 0, 2, 3, 3],
+]
+const PERS_LINHAS := ["nome", "modelo", "gema"]
+const PERS_ROTULOS := {"nome": "Nome", "modelo": "Modelo", "roupa": "Roupa",
+	"estilo_chapeu": "Estilo de chapéu", "capa": "Manto",
 	"chapeu": "Chapéu", "pele": "Pele",
 	"cabelo": "Cabelo", "gema": "Gema",
 	"acessorio": "Acessório"}
 
-var personagem := {"nome": "", "capa": 0, "chapeu": 0, "pele": 0,
-	"cabelo": 0, "gema": 0, "acessorio": 0, "criado": false}
+# padrao = Modelo 1 novo (o personagem antigo nao existe mais)
+var personagem := {"nome": "", "modelo": 0, "capa": 2, "chapeu": 6,
+	"pele": 0, "cabelo": 2, "gema": 0, "acessorio": 3, "roupa": 0,
+	"estilo_chapeu": 0, "criado": false}
 var _pers_backup := {}
 var criar_foco := 0
 var title_foco := 0
 var nome_edit: LineEdit
-var tex_mago_original := {} # imagens originais (copia, p/ recolorir)
-var tex_mago_tex_original := {} # texturas originais (silhueta do titulo)
 
 func _ready() -> void:
 	randomize()
@@ -291,8 +378,8 @@ func _ready() -> void:
 	lbl.queue_free()
 	som = SomScript.new()
 	add_child(som)
-	var names := ["mage_idle","mage_run1","mage_run2","mage_jump","mage_shoot",
-		"spider","boss_spider","boss_knight","boss_guardian","boss_sorcerer",
+	# personagem antigo NAO existe mais: mago e desenhado em codigo
+	var names := ["spider","boss_spider","boss_knight","boss_guardian","boss_sorcerer",
 		"boss_serpent","boss_nyxaroth","ghost","bat1","bat2","knight","ground","platform"]
 	# a vassoura nao e mais sprite: e desenhada em codigo (_draw_vassoura)
 	for n in names:
@@ -309,16 +396,13 @@ func _ready() -> void:
 		best_time.append(0.0)
 		segredos.append(false)
 		desafios_done.append(false)
-	for frame_m in ["mage_idle", "mage_run1", "mage_run2", "mage_jump",
-			"mage_shoot"]:
-		tex_mago_tex_original[frame_m] = tex[frame_m]
-		tex_mago_original[frame_m] = tex[frame_m].get_image().duplicate()
+		estrelas_dificuldade.append(-1)
 	# campo de nome da criacao de personagem (so aparece nessa tela)
 	nome_edit = LineEdit.new()
-	nome_edit.position = Vector2(648, 96)
-	nome_edit.size = Vector2(296, 46)
+	nome_edit.position = Vector2(648, 88)
+	nome_edit.size = Vector2(296, 42)
 	nome_edit.max_length = 16
-	nome_edit.placeholder_text = "Digite o nome..."
+	nome_edit.placeholder_text = _tr("Digite o nome...")
 	nome_edit.add_theme_font_size_override("font_size", 25)
 	nome_edit.add_theme_color_override("font_color", Color(1, 0.95, 0.85))
 	nome_edit.add_theme_color_override("font_placeholder_color",
@@ -334,7 +418,13 @@ func _ready() -> void:
 	nome_edit.visible = false
 	nome_edit.text_changed.connect(_on_nome_digitado)
 	add_child(nome_edit)
+	_gerar_texturas_criaturas()
+	_gerar_textura_moto()
 	_load_save()
+	nome_edit.placeholder_text = _tr("Digite o nome...")
+	# primeira vez: apresenta a escolha de dificuldade antes de entrar
+	if not bool(opcoes.get("dificuldade_escolhida", false)):
+		state = "dificuldade"
 	_atualizar_cache_opcoes()
 	_aplicar_personagem()
 	_aplicar_volumes()
@@ -359,6 +449,397 @@ func _atualizar_qualidade() -> void:
 		qualidade_leve = false
 	elif q == 2:
 		qualidade_leve = true
+
+# ---------------- criaturas novas: arte em codigo, cacheada ----------------
+# Texturas geradas UMA vez no _ready (128x128, pixel art por retangulos/
+# elipses/triangulos). Desenhar na fase custa 1 desenho por criatura,
+# igual aos sprites originais: performance da v4.3.0 preservada.
+
+func _px(img: Image, x: int, y: int, w: int, h: int, c: Color) -> void:
+	img.fill_rect(Rect2i(x, y, w, h), c)
+
+func _elipse(img: Image, cx: float, cy: float, rx: float, ry: float, c: Color) -> void:
+	for yy in range(int(cy - ry), int(cy + ry) + 1):
+		for xx in range(int(cx - rx), int(cx + rx) + 1):
+			var dx := (float(xx) - cx) / rx
+			var dy := (float(yy) - cy) / ry
+			if dx * dx + dy * dy <= 1.0 and xx >= 0 and xx < img.get_width() and yy >= 0 and yy < img.get_height():
+				img.set_pixel(xx, yy, c)
+
+func _tri(img: Image, a: Vector2, b: Vector2, cc: Vector2, c: Color) -> void:
+	var minx := int(minf(a.x, minf(b.x, cc.x)))
+	var maxx := int(maxf(a.x, maxf(b.x, cc.x)))
+	var miny := int(minf(a.y, minf(b.y, cc.y)))
+	var maxy := int(maxf(a.y, maxf(b.y, cc.y)))
+	var den := (b.y - cc.y) * (a.x - cc.x) + (cc.x - b.x) * (a.y - cc.y)
+	if absf(den) < 0.001:
+		return
+	for yy in range(miny, maxy + 1):
+		for xx in range(minx, maxx + 1):
+			var w1 := ((b.y - cc.y) * (xx - cc.x) + (cc.x - b.x) * (yy - cc.y)) / den
+			var w2 := ((cc.y - a.y) * (xx - cc.x) + (a.x - cc.x) * (yy - cc.y)) / den
+			var w3 := 1.0 - w1 - w2
+			if w1 >= 0.0 and w2 >= 0.0 and w3 >= 0.0 and xx >= 0 and xx < img.get_width() and yy >= 0 and yy < img.get_height():
+				img.set_pixel(xx, yy, c)
+
+func _linha_px(img: Image, a: Vector2, b: Vector2, w: int, c: Color) -> void:
+	var passos := int(a.distance_to(b)) + 1
+	for k in passos + 1:
+		var p: Vector2 = a.lerp(b, float(k) / float(maxi(passos, 1)))
+		img.fill_rect(Rect2i(int(p.x) - w / 2, int(p.y) - w / 2, w, w), c)
+
+func _gerar_texturas_criaturas() -> void:
+	var cont := Color(0.05, 0.04, 0.10)
+	for tipo in CRIATURAS_NOVAS:
+		var img := Image.create(128, 128, false, Image.FORMAT_RGBA8)
+		match tipo:
+			"lobo_musgo":
+				_tri(img, Vector2(18, 66), Vector2(2, 40), Vector2(34, 52), Color(0.16, 0.30, 0.18))
+				_elipse(img, 58, 74, 42, 24, cont)
+				_elipse(img, 58, 72, 40, 22, Color(0.30, 0.42, 0.30))
+				_elipse(img, 46, 58, 24, 10, Color(0.38, 0.62, 0.30)) # musgo no lombo
+				_elipse(img, 72, 56, 16, 8, Color(0.45, 0.72, 0.34))
+				for lx in [34, 52, 74, 90]:
+					_px(img, lx, 88, 9, 34, cont)
+					_px(img, lx + 1, 88, 7, 32, Color(0.24, 0.34, 0.24))
+					_px(img, lx, 118, 13, 6, cont)
+				_elipse(img, 102, 58, 22, 18, cont)
+				_elipse(img, 102, 57, 20, 16, Color(0.36, 0.48, 0.34))
+				_tri(img, Vector2(88, 46), Vector2(92, 26), Vector2(102, 42), Color(0.24, 0.36, 0.24))
+				_tri(img, Vector2(104, 42), Vector2(112, 24), Vector2(116, 44), Color(0.24, 0.36, 0.24))
+				_px(img, 112, 62, 16, 10, Color(0.42, 0.52, 0.38)) # focinho
+				_px(img, 124, 62, 5, 7, cont)
+				_px(img, 114, 72, 4, 8, Color.WHITE) # presa
+				_elipse(img, 104, 54, 4, 4, Color(1, 0.25, 0.2))
+			"coruja_eclipse":
+				_tri(img, Vector2(38, 62), Vector2(4, 34), Vector2(30, 92), cont)
+				_tri(img, Vector2(36, 62), Vector2(10, 42), Vector2(30, 86), Color(0.30, 0.22, 0.48))
+				_tri(img, Vector2(90, 62), Vector2(124, 34), Vector2(98, 92), cont)
+				_tri(img, Vector2(92, 62), Vector2(118, 42), Vector2(98, 86), Color(0.30, 0.22, 0.48))
+				_elipse(img, 64, 72, 34, 42, cont)
+				_elipse(img, 64, 71, 32, 40, Color(0.38, 0.28, 0.58))
+				_elipse(img, 64, 88, 20, 24, Color(0.72, 0.62, 0.86))
+				_tri(img, Vector2(40, 40), Vector2(34, 14), Vector2(56, 32), Color(0.30, 0.22, 0.48))
+				_tri(img, Vector2(88, 40), Vector2(94, 14), Vector2(72, 32), Color(0.30, 0.22, 0.48))
+				_elipse(img, 50, 52, 13, 13, Color(0.92, 0.88, 1.0))
+				_elipse(img, 78, 52, 13, 13, Color(0.92, 0.88, 1.0))
+				_elipse(img, 50, 52, 6, 7, Color(0.10, 0.05, 0.16))
+				_elipse(img, 78, 52, 6, 7, Color(0.10, 0.05, 0.16))
+				_tri(img, Vector2(58, 62), Vector2(70, 62), Vector2(64, 74), Color(1, 0.72, 0.25))
+				for fx in [48, 72]:
+					_px(img, fx, 112, 5, 10, Color(1, 0.72, 0.25))
+					_px(img, fx - 4, 120, 14, 4, Color(1, 0.72, 0.25))
+			"bruxa_mercado":
+				_tri(img, Vector2(64, 52), Vector2(30, 124), Vector2(98, 124), cont)
+				_tri(img, Vector2(64, 54), Vector2(36, 122), Vector2(92, 122), Color(0.36, 0.16, 0.48))
+				_tri(img, Vector2(64, 74), Vector2(46, 122), Vector2(82, 122), Color(0.46, 0.22, 0.58))
+				_px(img, 42, 96, 44, 7, Color(1, 0.78, 0.30)) # cinto
+				_elipse(img, 64, 46, 17, 18, Color(0.62, 0.78, 0.52)) # pele verde
+				_px(img, 42, 38, 8, 34, Color(0.16, 0.12, 0.24)) # cabelo
+				_px(img, 78, 38, 8, 34, Color(0.16, 0.12, 0.24))
+				_tri(img, Vector2(64, 2), Vector2(40, 36), Vector2(88, 36), cont)
+				_tri(img, Vector2(64, 6), Vector2(46, 34), Vector2(82, 34), Color(0.24, 0.14, 0.40))
+				_elipse(img, 64, 37, 34, 7, Color(0.18, 0.10, 0.32)) # aba
+				_px(img, 52, 30, 24, 6, Color(1, 0.78, 0.30))
+				_elipse(img, 57, 46, 3, 4, Color(1, 0.3, 0.25))
+				_elipse(img, 71, 46, 3, 4, Color(1, 0.3, 0.25))
+				_linha_px(img, Vector2(82, 70), Vector2(104, 56), 8, Color(0.62, 0.78, 0.52))
+				_elipse(img, 110, 52, 11, 13, cont)
+				_elipse(img, 110, 54, 9, 11, Color(0.35, 0.95, 0.45)) # pocao
+				_px(img, 106, 38, 8, 8, Color(0.55, 0.38, 0.20))
+			"espantalho":
+				_px(img, 60, 44, 8, 80, Color(0.36, 0.24, 0.14)) # poste
+				_linha_px(img, Vector2(14, 62), Vector2(114, 50), 8, Color(0.36, 0.24, 0.14))
+				_tri(img, Vector2(64, 52), Vector2(38, 104), Vector2(90, 104), cont)
+				_tri(img, Vector2(64, 55), Vector2(43, 102), Vector2(85, 102), Color(0.62, 0.34, 0.20))
+				_px(img, 48, 74, 32, 6, Color(0.85, 0.68, 0.30))
+				for hx in [14, 104]:
+					for k in 5:
+						_linha_px(img, Vector2(hx + 5, 56), Vector2(hx - 4 + k * 5, 40 + (k % 2) * 8), 4, Color(0.92, 0.78, 0.38))
+				_elipse(img, 64, 38, 20, 20, cont)
+				_elipse(img, 64, 37, 18, 18, Color(0.82, 0.68, 0.46)) # saco
+				_px(img, 52, 32, 7, 9, cont)
+				_px(img, 70, 32, 7, 9, cont)
+				_linha_px(img, Vector2(52, 50), Vector2(76, 50), 4, cont)
+				for k in 4:
+					_linha_px(img, Vector2(56 + k * 6, 45), Vector2(56 + k * 6, 55), 3, cont)
+				_tri(img, Vector2(64, 4), Vector2(42, 26), Vector2(86, 26), Color(0.55, 0.40, 0.20))
+				_elipse(img, 64, 27, 34, 6, Color(0.68, 0.50, 0.24))
+				for k in 6:
+					_linha_px(img, Vector2(44 + k * 8, 102), Vector2(40 + k * 9, 120), 4, Color(0.92, 0.78, 0.38))
+			"livro_voador":
+				_tri(img, Vector2(64, 66), Vector2(4, 30), Vector2(16, 92), cont)
+				_tri(img, Vector2(64, 66), Vector2(124, 30), Vector2(112, 92), cont)
+				_tri(img, Vector2(64, 64), Vector2(12, 38), Vector2(20, 88), Color(0.94, 0.88, 0.72))
+				_tri(img, Vector2(64, 64), Vector2(116, 38), Vector2(108, 88), Color(0.94, 0.88, 0.72))
+				for k in 4:
+					_linha_px(img, Vector2(24, 52 + k * 9), Vector2(56, 62 + k * 7), 3, Color(0.45, 0.36, 0.28))
+					_linha_px(img, Vector2(104, 52 + k * 9), Vector2(72, 62 + k * 7), 3, Color(0.45, 0.36, 0.28))
+				_px(img, 48, 52, 32, 52, cont)
+				_px(img, 51, 55, 26, 46, Color(0.48, 0.16, 0.28)) # capa
+				_px(img, 51, 55, 26, 8, Color(1, 0.78, 0.30))
+				_elipse(img, 64, 78, 10, 10, Color(0.95, 0.92, 1.0))
+				_elipse(img, 64, 78, 5, 6, Color(0.75, 0.15, 0.35))
+				for k in 4:
+					_tri(img, Vector2(52 + k * 7, 104), Vector2(58 + k * 7, 104), Vector2(55 + k * 7, 116), Color.WHITE)
+			"armadura_oca":
+				for lx in [44, 72]:
+					_px(img, lx, 88, 14, 34, cont)
+					_px(img, lx + 2, 88, 10, 32, Color(0.52, 0.56, 0.68))
+					_px(img, lx - 2, 118, 18, 6, cont)
+				_px(img, 38, 48, 52, 48, cont)
+				_px(img, 41, 51, 46, 42, Color(0.62, 0.66, 0.80))
+				_px(img, 41, 66, 46, 6, Color(0.40, 0.44, 0.58))
+				_px(img, 58, 51, 12, 42, Color(0.78, 0.82, 0.94))
+				_elipse(img, 64, 72, 7, 9, Color(0.35, 0.90, 1.0)) # nucleo
+				_elipse(img, 34, 54, 16, 14, cont)
+				_elipse(img, 94, 54, 16, 14, cont)
+				_elipse(img, 34, 53, 14, 12, Color(0.70, 0.74, 0.88))
+				_elipse(img, 94, 53, 14, 12, Color(0.70, 0.74, 0.88))
+				_px(img, 44, 12, 40, 40, cont)
+				_px(img, 47, 15, 34, 34, Color(0.66, 0.70, 0.84)) # elmo
+				_px(img, 47, 30, 34, 7, cont) # viseira
+				_px(img, 52, 32, 8, 4, Color(0.35, 0.90, 1.0))
+				_px(img, 68, 32, 8, 4, Color(0.35, 0.90, 1.0))
+				_tri(img, Vector2(64, 14), Vector2(40, 0), Vector2(58, 2), Color(0.85, 0.25, 0.35))
+				_linha_px(img, Vector2(102, 66), Vector2(122, 34), 7, Color(0.88, 0.92, 1.0)) # espada
+				_linha_px(img, Vector2(96, 60), Vector2(108, 72), 6, Color(1, 0.78, 0.30))
+			"esqueleto":
+				_elipse(img, 64, 30, 22, 24, cont)
+				_elipse(img, 64, 29, 20, 22, Color(0.92, 0.90, 0.82))
+				_px(img, 52, 44, 24, 12, Color(0.92, 0.90, 0.82)) # mandibula
+				_elipse(img, 55, 30, 7, 8, cont)
+				_elipse(img, 73, 30, 7, 8, cont)
+				_elipse(img, 55, 30, 3, 4, Color(0.45, 0.90, 1.0))
+				_elipse(img, 73, 30, 3, 4, Color(0.45, 0.90, 1.0))
+				_tri(img, Vector2(64, 36), Vector2(59, 46), Vector2(69, 46), cont)
+				for k in 4:
+					_px(img, 54 + k * 6, 50, 3, 7, cont)
+				_px(img, 61, 56, 6, 34, Color(0.92, 0.90, 0.82)) # coluna
+				for k in 4:
+					_linha_px(img, Vector2(40, 62 + k * 8), Vector2(88, 62 + k * 8), 5, Color(0.92, 0.90, 0.82))
+				_linha_px(img, Vector2(44, 60), Vector2(22, 88), 7, Color(0.92, 0.90, 0.82))
+				_linha_px(img, Vector2(84, 60), Vector2(108, 44), 7, Color(0.92, 0.90, 0.82))
+				_elipse(img, 112, 40, 8, 8, Color(0.92, 0.90, 0.82)) # osso na mao
+				_linha_px(img, Vector2(58, 90), Vector2(44, 120), 8, Color(0.92, 0.90, 0.82))
+				_linha_px(img, Vector2(70, 90), Vector2(86, 120), 8, Color(0.92, 0.90, 0.82))
+			"escorpiao_ouro":
+				for k in 5:
+					var ang := -0.4 - float(k) * 0.42
+					var cx := 30.0 + cos(ang) * 34.0
+					var cy := 74.0 + sin(ang) * 44.0
+					_elipse(img, cx, cy, 13, 11, cont)
+					_elipse(img, cx, cy - 1, 11, 9, Color(0.85, 0.62, 0.18))
+				_tri(img, Vector2(8, 18), Vector2(26, 30), Vector2(4, 38), Color(0.35, 0.90, 0.45)) # ferrao
+				_elipse(img, 66, 88, 42, 22, cont)
+				_elipse(img, 66, 86, 40, 20, Color(0.92, 0.68, 0.20))
+				for k in 4:
+					_linha_px(img, Vector2(44 + k * 14, 70), Vector2(44 + k * 14, 102), 4, Color(0.62, 0.42, 0.10))
+				for lx in [40, 58, 76, 92]:
+					_linha_px(img, Vector2(lx, 100), Vector2(lx - 10, 122), 6, Color(0.62, 0.42, 0.10))
+				_elipse(img, 112, 70, 16, 13, cont)
+				_elipse(img, 112, 69, 14, 11, Color(0.98, 0.76, 0.26)) # garra
+				_tri(img, Vector2(118, 60), Vector2(128, 48), Vector2(124, 68), Color(0.98, 0.76, 0.26))
+				_elipse(img, 96, 76, 4, 4, Color(1, 0.25, 0.2))
+			"yeti":
+				_elipse(img, 64, 76, 42, 48, cont)
+				_elipse(img, 64, 74, 40, 46, Color(0.90, 0.94, 1.0))
+				_elipse(img, 64, 92, 24, 28, Color(0.78, 0.86, 0.98))
+				_tri(img, Vector2(38, 34), Vector2(22, 10), Vector2(50, 24), Color(0.72, 0.80, 0.94))
+				_tri(img, Vector2(90, 34), Vector2(106, 10), Vector2(78, 24), Color(0.72, 0.80, 0.94))
+				_elipse(img, 64, 42, 24, 22, Color(0.55, 0.66, 0.86)) # rosto
+				_elipse(img, 54, 40, 5, 6, Color(0.10, 0.14, 0.28))
+				_elipse(img, 74, 40, 5, 6, Color(0.10, 0.14, 0.28))
+				_px(img, 52, 54, 24, 6, Color(0.30, 0.40, 0.62))
+				_px(img, 56, 60, 5, 8, Color.WHITE)
+				_px(img, 68, 60, 5, 8, Color.WHITE)
+				_linha_px(img, Vector2(30, 66), Vector2(8, 100), 16, Color(0.86, 0.91, 1.0))
+				_linha_px(img, Vector2(98, 66), Vector2(120, 100), 16, Color(0.86, 0.91, 1.0))
+				for gx in [8, 120]:
+					for k in 3:
+						_tri(img, Vector2(gx - 6 + k * 6, 104), Vector2(gx + k * 6, 104), Vector2(gx - 3 + k * 6, 118), Color(0.65, 0.85, 1.0))
+				for lx in [42, 74]:
+					_px(img, lx, 112, 16, 12, Color(0.78, 0.86, 0.98))
+			"aguia_gelo":
+				_tri(img, Vector2(58, 64), Vector2(2, 22), Vector2(24, 78), cont)
+				_tri(img, Vector2(58, 62), Vector2(12, 34), Vector2(28, 74), Color(0.55, 0.78, 0.98))
+				_tri(img, Vector2(74, 64), Vector2(126, 22), Vector2(104, 78), cont)
+				_tri(img, Vector2(74, 62), Vector2(116, 34), Vector2(100, 74), Color(0.55, 0.78, 0.98))
+				for k in 4:
+					_tri(img, Vector2(50 + k * 8, 92), Vector2(58 + k * 8, 92), Vector2(54 + k * 8, 118), Color(0.70, 0.88, 1.0))
+				_elipse(img, 66, 72, 24, 30, cont)
+				_elipse(img, 66, 71, 22, 28, Color(0.82, 0.92, 1.0))
+				_elipse(img, 82, 46, 17, 16, cont)
+				_elipse(img, 82, 45, 15, 14, Color(0.94, 0.97, 1.0))
+				_tri(img, Vector2(94, 42), Vector2(116, 50), Vector2(94, 58), Color(1, 0.72, 0.25))
+				_elipse(img, 84, 44, 4, 5, Color(0.10, 0.16, 0.32))
+				_tri(img, Vector2(70, 32), Vector2(76, 12), Vector2(84, 30), Color(0.55, 0.85, 1.0)) # crista de gelo
+				_tri(img, Vector2(80, 30), Vector2(92, 14), Vector2(94, 34), Color(0.55, 0.85, 1.0))
+			"cultista":
+				_tri(img, Vector2(64, 48), Vector2(32, 124), Vector2(96, 124), cont)
+				_tri(img, Vector2(64, 50), Vector2(38, 122), Vector2(90, 122), Color(0.22, 0.12, 0.34))
+				_px(img, 44, 92, 40, 7, Color(0.85, 0.25, 0.35))
+				_elipse(img, 64, 78, 10, 12, Color(1, 0.35, 0.25)) # olho do eclipse
+				_elipse(img, 64, 78, 5, 6, cont)
+				_tri(img, Vector2(64, 6), Vector2(38, 52), Vector2(90, 52), cont)
+				_tri(img, Vector2(64, 10), Vector2(44, 50), Vector2(84, 50), Color(0.30, 0.16, 0.44))
+				_elipse(img, 64, 42, 15, 16, Color(0.08, 0.05, 0.14)) # sombra do capuz
+				_elipse(img, 57, 42, 4, 5, Color(1, 0.35, 0.25))
+				_elipse(img, 71, 42, 4, 5, Color(1, 0.35, 0.25))
+				_linha_px(img, Vector2(102, 124), Vector2(102, 34), 7, Color(0.36, 0.24, 0.14))
+				_elipse(img, 102, 28, 13, 13, Color(0.75, 0.35, 1.0))
+				_elipse(img, 102, 28, 7, 7, Color(0.95, 0.75, 1.0))
+				_linha_px(img, Vector2(84, 72), Vector2(100, 58), 8, Color(0.30, 0.16, 0.44))
+			"golem_lava":
+				for lx in [38, 74]:
+					_px(img, lx, 92, 20, 32, cont)
+					_px(img, lx + 2, 92, 16, 30, Color(0.30, 0.24, 0.28))
+				_px(img, 32, 44, 64, 56, cont)
+				_px(img, 35, 47, 58, 50, Color(0.38, 0.30, 0.34))
+				_px(img, 35, 47, 58, 12, Color(0.48, 0.38, 0.42))
+				_linha_px(img, Vector2(42, 58), Vector2(58, 78), 5, Color(1, 0.45, 0.12))
+				_linha_px(img, Vector2(86, 56), Vector2(72, 82), 5, Color(1, 0.45, 0.12))
+				_elipse(img, 64, 78, 13, 13, Color(1, 0.55, 0.15))
+				_elipse(img, 64, 78, 7, 7, Color(1, 0.85, 0.35))
+				_px(img, 42, 12, 44, 36, cont)
+				_px(img, 45, 15, 38, 30, Color(0.42, 0.34, 0.38))
+				_px(img, 50, 28, 10, 6, Color(1, 0.55, 0.15))
+				_px(img, 68, 28, 10, 6, Color(1, 0.55, 0.15))
+				_px(img, 52, 40, 24, 5, Color(1, 0.45, 0.12))
+				_px(img, 8, 50, 24, 52, cont)
+				_px(img, 11, 53, 18, 46, Color(0.34, 0.27, 0.31))
+				_px(img, 96, 50, 24, 52, cont)
+				_px(img, 99, 53, 18, 46, Color(0.34, 0.27, 0.31))
+				_linha_px(img, Vector2(20, 62), Vector2(20, 92), 5, Color(1, 0.45, 0.12))
+				_linha_px(img, Vector2(108, 62), Vector2(108, 92), 5, Color(1, 0.45, 0.12))
+			"cao_tres_cabecas":
+				# corpo grande + TRES cabecas distintas: esquerda morde
+				# (vermelha), centro cospe fogo (laranja), direita uiva
+				# (roxa, focinho para cima)
+				_tri(img, Vector2(22, 70), Vector2(4, 44), Vector2(34, 56), Color(0.20, 0.14, 0.26))
+				_elipse(img, 56, 84, 40, 26, cont)
+				_elipse(img, 56, 82, 38, 24, Color(0.30, 0.22, 0.38))
+				_elipse(img, 44, 68, 22, 10, Color(0.40, 0.30, 0.50))
+				for lx in [32, 50, 70, 86]:
+					_px(img, lx, 100, 10, 22, cont)
+					_px(img, lx + 1, 100, 8, 20, Color(0.26, 0.19, 0.33))
+					_px(img, lx - 1, 118, 14, 6, cont)
+				# pescocos
+				_linha_px(img, Vector2(82, 74), Vector2(96, 46), 15, Color(0.30, 0.22, 0.38))
+				_linha_px(img, Vector2(88, 78), Vector2(108, 62), 15, Color(0.34, 0.25, 0.42))
+				_linha_px(img, Vector2(80, 70), Vector2(84, 40), 14, Color(0.27, 0.20, 0.35))
+				# cabeca 1 (esquerda/alta, roxa, uivando p/ cima)
+				_elipse(img, 84, 32, 15, 14, cont)
+				_elipse(img, 84, 31, 13, 12, Color(0.42, 0.30, 0.58))
+				_tri(img, Vector2(74, 24), Vector2(72, 8), Vector2(84, 20), Color(0.32, 0.22, 0.46))
+				_px(img, 88, 12, 12, 10, Color(0.48, 0.36, 0.64)) # focinho p/ cima
+				_px(img, 96, 8, 7, 7, cont)
+				_elipse(img, 82, 30, 3, 4, Color(0.85, 0.65, 1.0))
+				# cabeca 2 (centro, laranja, boca de fogo aberta)
+				_elipse(img, 104, 52, 16, 15, cont)
+				_elipse(img, 104, 51, 14, 13, Color(0.52, 0.30, 0.20))
+				_tri(img, Vector2(94, 42), Vector2(92, 26), Vector2(104, 38), Color(0.40, 0.22, 0.16))
+				_tri(img, Vector2(108, 40), Vector2(114, 24), Vector2(118, 42), Color(0.40, 0.22, 0.16))
+				_px(img, 112, 54, 16, 12, Color(0.60, 0.36, 0.24))
+				_px(img, 114, 60, 14, 6, Color(1, 0.45, 0.12)) # fogo na boca
+				_px(img, 118, 52, 4, 8, Color.WHITE)
+				_elipse(img, 104, 48, 3, 4, Color(1, 0.72, 0.25))
+				# cabeca 3 (direita/baixa, vermelha, mordendo)
+				_elipse(img, 112, 78, 15, 13, cont)
+				_elipse(img, 112, 77, 13, 11, Color(0.48, 0.20, 0.24))
+				_tri(img, Vector2(102, 68), Vector2(100, 54), Vector2(112, 64), Color(0.36, 0.15, 0.19))
+				_px(img, 118, 78, 12, 9, Color(0.56, 0.26, 0.30))
+				_px(img, 120, 84, 4, 7, Color.WHITE)
+				_px(img, 126, 78, 5, 6, cont)
+				_elipse(img, 112, 74, 3, 4, Color(1, 0.30, 0.25))
+				# coleira com espinhos
+				for k in 5:
+					_tri(img, Vector2(72 + k * 7, 66), Vector2(78 + k * 7, 66), Vector2(75 + k * 7, 56), Color(0.85, 0.88, 0.95))
+			"basilisco":
+				# serpente gigante enrolada, crista, olhar petrificante
+				_elipse(img, 52, 104, 46, 20, cont)
+				_elipse(img, 52, 102, 44, 18, Color(0.24, 0.44, 0.30))
+				_elipse(img, 58, 88, 38, 17, cont)
+				_elipse(img, 58, 86, 36, 15, Color(0.30, 0.54, 0.36))
+				for k in 6:
+					_linha_px(img, Vector2(28 + k * 13, 78), Vector2(28 + k * 13, 96), 4, Color(0.16, 0.32, 0.20))
+				_tri(img, Vector2(12, 104), Vector2(0, 88), Vector2(24, 92), Color(0.24, 0.44, 0.30)) # cauda
+				_linha_px(img, Vector2(84, 84), Vector2(98, 44), 22, Color(0.30, 0.54, 0.36)) # pescoco erguido
+				_linha_px(img, Vector2(88, 82), Vector2(100, 46), 10, Color(0.72, 0.82, 0.52))
+				_elipse(img, 104, 36, 19, 15, cont)
+				_elipse(img, 104, 35, 17, 13, Color(0.34, 0.60, 0.40))
+				_px(img, 112, 38, 16, 10, Color(0.40, 0.68, 0.44)) # focinho
+				_px(img, 122, 46, 5, 8, Color.WHITE) # presa
+				_linha_px(img, Vector2(124, 50), Vector2(128, 58), 3, Color(1, 0.30, 0.35)) # lingua
+				for k in 4: # crista
+					_tri(img, Vector2(88 + k * 9, 26), Vector2(94 + k * 9, 26), Vector2(91 + k * 9, 8 - (k % 2) * 4), Color(0.85, 0.30, 0.35))
+				_elipse(img, 104, 32, 6, 7, Color(1, 0.85, 0.25)) # OLHO petrificante
+				_px(img, 103, 27, 3, 11, cont)
+				_elipse(img, 92, 40, 4, 5, Color(1, 0.85, 0.25))
+			"dragao":
+				# corpo grande, asas abertas, chifres, cauda com espinho
+				_tri(img, Vector2(56, 58), Vector2(6, 14), Vector2(26, 74), cont)
+				_tri(img, Vector2(56, 56), Vector2(14, 24), Vector2(30, 70), Color(0.55, 0.20, 0.30))
+				_tri(img, Vector2(80, 52), Vector2(122, 8), Vector2(104, 66), cont)
+				_tri(img, Vector2(80, 50), Vector2(114, 18), Vector2(100, 62), Color(0.65, 0.26, 0.36))
+				_tri(img, Vector2(34, 92), Vector2(2, 112), Vector2(30, 112), Color(0.36, 0.16, 0.24)) # cauda
+				_tri(img, Vector2(4, 112), Vector2(0, 96), Vector2(16, 108), Color(0.85, 0.88, 0.95))
+				_elipse(img, 64, 82, 36, 30, cont)
+				_elipse(img, 64, 80, 34, 28, Color(0.42, 0.20, 0.30))
+				_elipse(img, 70, 90, 20, 20, Color(0.92, 0.72, 0.42)) # barriga
+				for k in 4:
+					_linha_px(img, Vector2(54, 78 + k * 9), Vector2(86, 78 + k * 9), 3, Color(0.70, 0.50, 0.26))
+				for lx in [44, 78]:
+					_px(img, lx, 104, 13, 18, cont)
+					_px(img, lx + 1, 104, 11, 16, Color(0.36, 0.17, 0.26))
+					for k in 3:
+						_tri(img, Vector2(lx + k * 6, 120), Vector2(lx + 5 + k * 6, 120), Vector2(lx + 8 + k * 6, 128), Color.WHITE)
+				_linha_px(img, Vector2(88, 66), Vector2(104, 42), 20, Color(0.42, 0.20, 0.30))
+				_elipse(img, 108, 36, 17, 14, cont)
+				_elipse(img, 108, 35, 15, 12, Color(0.50, 0.24, 0.34))
+				_px(img, 114, 38, 14, 10, Color(0.58, 0.30, 0.40))
+				_px(img, 118, 46, 4, 8, Color.WHITE)
+				_tri(img, Vector2(98, 26), Vector2(90, 6), Vector2(106, 22), Color(0.92, 0.88, 0.78)) # chifre
+				_tri(img, Vector2(110, 24), Vector2(110, 4), Vector2(118, 22), Color(0.92, 0.88, 0.78))
+				_elipse(img, 108, 33, 4, 5, Color(1, 0.72, 0.25))
+				for k in 4: # espinhos no lombo
+					_tri(img, Vector2(40 + k * 14, 58), Vector2(48 + k * 14, 58), Vector2(44 + k * 14, 42), Color(0.85, 0.88, 0.95))
+			"bruxa_voadora":
+				# bruxa FEIA na vassoura: nariz grande, verruga, cabelo
+				# desgrenhado, chapeu torto, vestido rasgado
+				_linha_px(img, Vector2(14, 104), Vector2(112, 88), 8, Color(0.45, 0.30, 0.16)) # cabo
+				for k in 7: # cerdas
+					_linha_px(img, Vector2(16, 104), Vector2(0, 92 + k * 5), 5, Color(0.85, 0.64, 0.28))
+				_tri(img, Vector2(70, 44), Vector2(44, 96), Vector2(96, 92), cont)
+				_tri(img, Vector2(70, 46), Vector2(50, 94), Vector2(90, 90), Color(0.30, 0.14, 0.40)) # vestido
+				for k in 4: # rasgos
+					_tri(img, Vector2(54 + k * 10, 92), Vector2(62 + k * 10, 92), Vector2(58 + k * 10, 104), Color(0.30, 0.14, 0.40))
+				_px(img, 56, 70, 30, 6, Color(1, 0.78, 0.30))
+				_linha_px(img, Vector2(84, 62), Vector2(104, 88), 8, Color(0.62, 0.78, 0.52)) # braco p/ vassoura
+				_linha_px(img, Vector2(58, 88), Vector2(48, 108), 8, Color(0.62, 0.78, 0.52)) # perna
+				_px(img, 40, 106, 14, 7, cont) # bota
+				for k in 6: # cabelo desgrenhado
+					_linha_px(img, Vector2(58 + k * 5, 30), Vector2(44 + k * 8, 58 + (k % 3) * 8), 5, Color(0.55, 0.58, 0.62))
+				_elipse(img, 72, 38, 16, 17, Color(0.62, 0.78, 0.52)) # rosto verde
+				_tri(img, Vector2(84, 40), Vector2(106, 50), Vector2(84, 52), Color(0.58, 0.74, 0.48)) # NARIZ grande
+				_elipse(img, 98, 48, 4, 4, Color(0.45, 0.30, 0.20)) # verruga
+				_elipse(img, 76, 36, 4, 5, Color(1, 0.85, 0.25))
+				_px(img, 70, 30, 14, 4, cont) # sobrancelha
+				_linha_px(img, Vector2(76, 54), Vector2(90, 56), 4, Color(0.30, 0.16, 0.20)) # boca torta
+				_px(img, 80, 56, 4, 7, Color.WHITE) # dente
+				_tri(img, Vector2(84, 4), Vector2(54, 30), Vector2(94, 26), cont) # chapeu TORTO
+				_tri(img, Vector2(82, 8), Vector2(60, 28), Vector2(90, 25), Color(0.20, 0.12, 0.34))
+				_elipse(img, 72, 29, 30, 6, Color(0.16, 0.09, 0.28))
+				_px(img, 62, 22, 22, 5, Color(0.85, 0.25, 0.35))
+		tex_criatura[tipo] = ImageTexture.create_from_image(img)
+		var sil := img.duplicate()
+		for yy in 128:
+			for xx in 128:
+				var px: Color = sil.get_pixel(xx, yy)
+				if px.a > 0.05:
+					sil.set_pixel(xx, yy, Color(0.04, 0.04, 0.10, px.a * 0.85))
+		tex_criatura_sil[tipo] = ImageTexture.create_from_image(sil)
+
 
 func _gerar_caches_visuais() -> void:
 	# silhuetas escuras dos sprites: contorno com 1 desenho em vez de 4
@@ -404,7 +885,8 @@ func fase_atual() -> Dictionary:
 const OP_PADRAO := {"ui_escala": 1.0, "contraste": false,
 	"reduzir_shake": false, "reduzir_flash": false, "touch_opacidade": 1.0,
 	"touch_tamanho": 1.0, "touch_invertido": false,
-	"volume_musica": -6.0, "volume_efeitos": 0.0, "qualidade": 0}
+	"volume_musica": -6.0, "volume_efeitos": 0.0, "qualidade": 0,
+	"dificuldade": 1, "dificuldade_escolhida": false, "idioma": 0}
 
 func _op(chave: String) -> Variant:
 	# sem montar dicionario novo a cada chamada (era chamado centenas
@@ -432,6 +914,7 @@ func _load_save() -> void:
 		var bt: Array = cfg.get_value("progresso", "fases_best_time", [])
 		var sg: Array = cfg.get_value("progresso", "segredos", [])
 		var df: Array = cfg.get_value("progresso", "desafios", [])
+		var ed: Array = cfg.get_value("progresso", "estrelas_dificuldade", [])
 		for i in Levels.TOTAL_FASES:
 			if i < st.size():
 				stars[i] = clampi(int(st[i]), 0, 3)
@@ -443,6 +926,8 @@ func _load_save() -> void:
 				segredos[i] = bool(sg[i])
 			if i < df.size():
 				desafios_done[i] = bool(df[i])
+			if i < ed.size():
+				estrelas_dificuldade[i] = clampi(int(ed[i]), -1, 2)
 	else:
 		# MIGRACAO v2/v3: unlocked era a missao liberada (0..5). Quem tinha
 		# a Missao N liberada ganha o mundo N inteiro a partir da 1a fase
@@ -467,6 +952,18 @@ func _load_save() -> void:
 		personagem["acessorio"] = clampi(
 			int(cfg.get_value("personagem", "acessorio", 0)), 0,
 			PERS_ACESSORIOS.size() - 1)
+		personagem["roupa"] = clampi(
+			int(cfg.get_value("personagem", "roupa", 0)), 0,
+			PERS_ROUPAS.size() - 1)
+		personagem["estilo_chapeu"] = clampi(
+			int(cfg.get_value("personagem", "estilo_chapeu", 0)), 0,
+			PERS_CHAPEUS.size() - 1)
+		if cfg.has_section_key("personagem", "modelo"):
+			personagem["modelo"] = clampi(
+				int(cfg.get_value("personagem", "modelo", 0)), 0, 7)
+		else:
+			# save antigo sem modelo: entra no Modelo 1 novo
+			_aplicar_modelo(0)
 		personagem["criado"] = bool(cfg.get_value("personagem", "criado", false))
 	select_mundo = int(fases[clampi(unlocked, 0, fases.size() - 1)]["mundo"])
 	select_foco = unlocked
@@ -480,6 +977,7 @@ func _save() -> void:
 	cfg.set_value("progresso", "fases_best_time", best_time)
 	cfg.set_value("progresso", "segredos", segredos)
 	cfg.set_value("progresso", "desafios", desafios_done)
+	cfg.set_value("progresso", "estrelas_dificuldade", estrelas_dificuldade)
 	cfg.set_value("progresso", "eclipse_liberado", eclipse_liberado)
 	cfg.set_value("progresso", "modo_eclipse", modo_eclipse)
 	cfg.set_value("progresso", "upgrades", upgrades)
@@ -499,7 +997,7 @@ func _save() -> void:
 		cfg.set_value("opcoes", chave, opcoes[chave])
 	# personagem: fica so no save local deste aparelho/navegador
 	cfg.set_value("personagem", "nome", str(personagem["nome"]))
-	for parte in ["capa", "chapeu", "pele", "cabelo", "gema", "acessorio"]:
+	for parte in ["modelo", "roupa", "estilo_chapeu", "capa", "chapeu", "pele", "cabelo", "gema", "acessorio"]:
 		cfg.set_value("personagem", parte, int(personagem[parte]))
 	cfg.set_value("personagem", "criado", bool(personagem["criado"]))
 	cfg.save(SAVE_PATH)
@@ -519,29 +1017,58 @@ func _sombra_rampa(cor: Color, quanto: float) -> Color:
 	# em vez de so multiplicar o brilho
 	return cor.darkened(quanto).lerp(Color(0.10, 0.12, 0.30), 0.18)
 
+func _aplicar_modelo(i: int) -> void:
+	# preset do modelo: cores/roupa/chapeu/acessorio da referencia;
+	# depois a pessoa ajusta cada parte por cima, se quiser
+	personagem["modelo"] = clampi(i, 0, 7)
+	var pr: Array = PERS_MODELO_PRESET[clampi(i, 0, 7)]
+	personagem["roupa"] = pr[0]
+	personagem["estilo_chapeu"] = pr[1]
+	personagem["capa"] = pr[2]
+	personagem["chapeu"] = pr[3]
+	personagem["pele"] = pr[4]
+	personagem["cabelo"] = pr[5]
+	personagem["gema"] = pr[6]
+	personagem["acessorio"] = pr[7]
+
+var _tex_modelos := {} # cache das 8 fotos decodificadas (uma vez)
+
+func _textura_modelo(i: int) -> Texture2D:
+	if _tex_modelos.has(i):
+		return _tex_modelos[i]
+	var img := Image.new()
+	var erro := img.load_png_from_buffer(
+		Marshalls.base64_to_raw(str(ModelosFoto.DADOS[i]["b64"])))
+	if erro != OK:
+		push_warning("modelo %d nao decodificou" % (i + 1))
+		img = Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	var t := ImageTexture.create_from_image(img)
+	_tex_modelos[i] = t
+	return t
+
+func _largura_mago(altura: float = 154.0) -> float:
+	var d: Dictionary = ModelosFoto.DADOS[clampi(int(personagem.get("modelo", 0)), 0, 7)]
+	return altura * float(d["w"]) / float(d["h"])
+
 func _aplicar_personagem() -> void:
-	# Recoloriza os frames do mago em runtime trocando as cores exatas da
-	# paleta original (29 cores) pelas escolhidas, com sombra em rampa.
-	# Sem binario novo e sem tocar no sprite guardado no repositorio.
-	# O contorno escuro original nunca e recolorido (ancora de leitura).
-	var mapa := {
-		Color8(0x80, 0x1c, 0x34).to_rgba32(): _cor_pers("capa"),
-		Color8(0x5c, 0x12, 0x28).to_rgba32(): _sombra_rampa(_cor_pers("capa"), 0.38),
-		Color8(0x34, 0x26, 0x6e).to_rgba32(): _cor_pers("chapeu"),
-		Color8(0x26, 0x1a, 0x54).to_rgba32(): _sombra_rampa(_cor_pers("chapeu"), 0.35),
-		Color8(0xf2, 0xc4, 0x9a).to_rgba32(): _cor_pers("pele"),
-		Color8(0xd6, 0x9e, 0x6e).to_rgba32(): _sombra_rampa(_cor_pers("pele"), 0.20),
-		Color8(0x4a, 0x2c, 0x1c).to_rgba32(): _cor_pers("cabelo"),
-		Color8(0x78, 0xe6, 0xff).to_rgba32(): _cor_pers("gema"),
-	}
-	for frame_m in tex_mago_original.keys():
-		var img: Image = tex_mago_original[frame_m].duplicate()
-		for y in img.get_height():
-			for x in img.get_width():
-				var px := img.get_pixel(x, y)
-				if px.a > 0.05 and mapa.has(px.to_rgba32()):
-					img.set_pixel(x, y, mapa[px.to_rgba32()])
-		tex[frame_m] = ImageTexture.create_from_image(img)
+	# O personagem e a FOTO EXATA do modelo escolhido (8 imagens
+	# geradas, recortadas com transparencia, embutidas em base64 em
+	# scripts/modelos_foto.gd). O personagem antigo nao existe mais.
+	# Animacao procedural por cima (bob/squash/inclinacao); a varinha
+	# da foto e a unica varinha e a magia nasce na gema dela.
+	var modelo_i := clampi(int(personagem.get("modelo", 0)), 0, 7)
+	var t := _textura_modelo(modelo_i)
+	var sil := t.get_image().duplicate()
+	for yy in sil.get_height():
+		for xx in sil.get_width():
+			var px: Color = sil.get_pixel(xx, yy)
+			if px.a > 0.05:
+				sil.set_pixel(xx, yy, Color(0.04, 0.04, 0.10, px.a * 0.85))
+	var sil_tex := ImageTexture.create_from_image(sil)
+	for frame_m in ["mage_idle", "mage_run1", "mage_run2", "mage_jump",
+			"mage_shoot"]:
+		tex[frame_m] = t
+		tex_silhueta[frame_m] = sil_tex
 	if int(personagem["gema"]) != _vassoura_gema:
 		_vassoura_gema = int(personagem["gema"])
 		_regenerar_vassoura_tex()
@@ -558,9 +1085,12 @@ func _sortear_nome() -> void:
 	som.tocar("clique", 1.3, -6.0)
 
 func _personagem_aleatorio() -> void:
+	_aplicar_modelo(randi() % 8)
 	for parte in ["capa", "chapeu", "pele", "cabelo", "gema"]:
 		personagem[parte] = randi() % PERS_CORES[parte].size()
 	personagem["acessorio"] = randi() % PERS_ACESSORIOS.size()
+	personagem["roupa"] = randi() % PERS_ROUPAS.size()
+	personagem["estilo_chapeu"] = randi() % PERS_CHAPEUS.size()
 	if str(personagem["nome"]).strip_edges() == "":
 		_sortear_nome()
 	_aplicar_personagem()
@@ -570,7 +1100,18 @@ func _mudar_pers(linha: String, dir: int) -> void:
 	if linha == "nome":
 		_sortear_nome()
 		return
-	if linha == "acessorio":
+	if linha == "modelo":
+		_aplicar_modelo(wrapi(int(personagem.get("modelo", 0)) + dir, 0, 8))
+		_aplicar_personagem()
+	elif linha == "roupa":
+		personagem["roupa"] = wrapi(int(personagem["roupa"]) + dir,
+			0, PERS_ROUPAS.size())
+		_aplicar_personagem()
+	elif linha == "estilo_chapeu":
+		personagem["estilo_chapeu"] = wrapi(
+			int(personagem["estilo_chapeu"]) + dir, 0, PERS_CHAPEUS.size())
+		_aplicar_personagem()
+	elif linha == "acessorio":
 		personagem["acessorio"] = wrapi(int(personagem["acessorio"]) + dir,
 			0, PERS_ACESSORIOS.size())
 	else:
@@ -604,7 +1145,7 @@ func _fechar_criar(salvar: bool) -> void:
 	state = "title"
 
 func _criar_linha_rect(i: int) -> Rect2:
-	return Rect2(500, 92 + i * 62, 580, 54)
+	return Rect2(500, 84 + i * 46, 580, 42)
 
 func _criar_btn_rect(i: int) -> Rect2:
 	# 0 aleatorio, 1 classico, 2 salvar, 3 voltar
@@ -612,7 +1153,7 @@ func _criar_btn_rect(i: int) -> Rect2:
 
 func _tap_criar(m: Vector2) -> void:
 	# sortear nome (dado)
-	if Rect2(956, 96, 112, 46).has_point(m):
+	if Rect2(956, 84, 112, 42).has_point(m):
 		criar_foco = 0
 		_sortear_nome()
 		return
@@ -622,7 +1163,7 @@ func _tap_criar(m: Vector2) -> void:
 		if not r.has_point(m):
 			continue
 		criar_foco = i
-		if linha == "acessorio":
+		if linha in ["modelo", "roupa", "estilo_chapeu", "acessorio"]:
 			_mudar_pers(linha, -1 if m.x < r.get_center().x else 1)
 			return
 		# amostras de cor clicaveis a direita do rotulo
@@ -640,10 +1181,8 @@ func _tap_criar(m: Vector2) -> void:
 			match b:
 				0:
 					_personagem_aleatorio()
-				1: # classico: volta ao visual original
-					for parte in ["capa", "chapeu", "pele", "cabelo", "gema",
-							"acessorio"]:
-						personagem[parte] = 0
+				1: # classico: volta ao Modelo 1
+					_aplicar_modelo(0)
 					_aplicar_personagem()
 					som.tocar("clique", 1.1, -6.0)
 				2:
@@ -669,7 +1208,7 @@ func _up(id: String) -> int:
 	return int(upgrades.get(id, 0))
 
 func _apply_upgrades() -> void:
-	p_hp_max = 100.0 + 30.0 * _up("vida")
+	p_hp_max = _dif("vida_jogador") + 30.0 * _up("vida")
 
 func _dano_mult() -> float:
 	return 1.0 + 0.18 * _up("dano")
@@ -678,6 +1217,156 @@ func _power_unlocked(i: int) -> bool:
 	# "desbloqueio" = mundo cuja fase-marco precisa ser vencida
 	var req: int = Powers.LIST[i]["desbloqueio"]
 	return req < 0 or unlocked > Levels.marco_do_mundo(req)
+
+# ---------------- dificuldade (FACIL / MEDIO / DIFICIL) ----------------
+var dificuldade_foco := 1
+
+func _dificuldade() -> int:
+	return clampi(int(opcoes.get("dificuldade", 1)), 0, 2)
+
+func _dif(chave: String) -> float:
+	return float(DIFICULDADES[_dificuldade()][chave])
+
+func _nome_dificuldade() -> String:
+	return str(DIFICULDADES[_dificuldade()]["nome"])
+
+func _recompensa_mult() -> float:
+	return _dif("recompensa") * (2.0 if modo_eclipse else 1.0)
+
+func _escolher_dificuldade(i: int) -> void:
+	opcoes["dificuldade"] = clampi(i, 0, 2)
+	opcoes["dificuldade_escolhida"] = true
+	dificuldade_foco = _dificuldade()
+	_apply_upgrades()
+	_save()
+	_som_extra("confirmar")
+	_show_msg("Dificuldade: " + _nome_dificuldade())
+	state = "title"
+
+func _dificuldade_card_rect(i: int) -> Rect2:
+	return Rect2(96 + i * 336, 218, 312, 252)
+
+# ---------------- idioma (PT padrao / EN / ES) ----------------
+var idioma_foco := 0
+
+func _idioma() -> int:
+	return clampi(int(opcoes.get("idioma", 0)), 0, 2)
+
+func _tr(t: String) -> String:
+	# traduz a interface inteira: frase exata ou glossario de trechos
+	var idm := _idioma()
+	if idm == 0 or t == "":
+		return t
+	if I18n.EXATAS.has(t):
+		return str(I18n.EXATAS[t][idm - 1])
+	var r := t
+	for par in I18n.GLOSSARIO:
+		if str(par[0]) in r:
+			r = r.replace(str(par[0]), str(par[idm]))
+	return r
+
+func _escolher_idioma(i: int) -> void:
+	opcoes["idioma"] = clampi(i, 0, 2)
+	idioma_foco = _idioma()
+	_largura_cache.clear()
+	nome_edit.placeholder_text = _tr("Digite o nome...")
+	_save()
+	_som_extra("confirmar")
+	_show_msg("Idioma: " + I18n.IDIOMAS[_idioma()])
+	state = "title"
+
+func _idioma_card_rect(i: int) -> Rect2:
+	return Rect2(96 + i * 336, 218, 312, 252)
+
+# ---------------- varinha UNICA: ponta = origem da magia ----------------
+# O sprite original tinha uma varinha desenhada E o codigo desenhava
+# outra (duas varinhas, uma cruzando o rosto). A do sprite e apagada
+# na textura gerada (_aplicar_personagem); fica so esta, na mao, e
+# TODO projetil nasce na ponta/gema dela.
+func _gema_foto() -> Vector2:
+	# posicao da gema da varinha NA FOTO do modelo, no mundo
+	var d: Dictionary = ModelosFoto.DADOS[clampi(int(personagem.get("modelo", 0)), 0, 7)]
+	var gem: Vector2 = d["gem"]
+	var larg := _largura_mago(154.0)
+	return p_pos + Vector2(p_facing * (gem.x - 0.5) * larg,
+		-(1.0 - gem.y) * 154.0)
+
+func _mao_varinha() -> Vector2:
+	return _gema_foto()
+
+func _ponta_varinha(dir: Vector2) -> Vector2:
+	# toda magia nasce na gema da varinha da foto (braco da foto nao
+	# gira com a mira; o projetil sai da gema na direcao do cursor)
+	return _gema_foto()
+
+func _direcao_mira() -> Vector2:
+	if touch_mode:
+		return touch_aim.normalized() if touch_aim.length() > 0.01 \
+			else Vector2(p_facing, 0)
+	var om := _mao_varinha()
+	var dm: Vector2 = (get_global_mouse_position() + Vector2(camera_x, 0)) - om
+	return dm.normalized() if dm.length() > 8.0 else Vector2(p_facing, 0)
+
+# ---------------- moto voadora (arte em codigo, cacheada) ----------------
+func _gerar_textura_moto() -> void:
+	# moto com sidecar desenhada uma vez (256x144); no jogo = 1 desenho
+	var img := Image.create(256, 144, false, Image.FORMAT_RGBA8)
+	var cont := Color(0.05, 0.04, 0.10)
+	var corpo := Color(0.42, 0.14, 0.22)
+	var corpo2 := Color(0.56, 0.20, 0.30)
+	# sidecar (atras/baixo) com item dentro: pocao verde visivel
+	_elipse(img, 62, 104, 44, 24, cont)
+	_elipse(img, 62, 102, 42, 22, Color(0.24, 0.36, 0.48))
+	_elipse(img, 62, 96, 34, 14, Color(0.32, 0.48, 0.62))
+	_elipse(img, 52, 88, 10, 12, Color(0.35, 0.95, 0.45)) # pocao no sidecar
+	_px(img, 48, 72, 8, 8, Color(0.55, 0.38, 0.20))
+	_elipse(img, 78, 90, 9, 9, Color(0.55, 0.92, 1.0)) # cristal
+	_elipse(img, 62, 126, 17, 17, cont) # roda do sidecar
+	_elipse(img, 62, 126, 11, 11, Color(0.55, 0.58, 0.68))
+	# rodas da moto
+	for rx in [118, 216]:
+		_elipse(img, rx, 118, 25, 25, cont)
+		_elipse(img, rx, 118, 17, 17, Color(0.16, 0.16, 0.22))
+		_elipse(img, rx, 118, 8, 8, Color(0.75, 0.78, 0.88))
+		for k in 4:
+			var a := float(k) * PI / 4.0
+			_linha_px(img, Vector2(rx, 118) - Vector2(cos(a), sin(a)) * 15.0,
+				Vector2(rx, 118) + Vector2(cos(a), sin(a)) * 15.0, 4,
+				Color(0.65, 0.68, 0.78))
+	# corpo/tanque/assento
+	_tri(img, Vector2(108, 104), Vector2(150, 66), Vector2(196, 78), cont)
+	_tri(img, Vector2(112, 100), Vector2(150, 70), Vector2(192, 80), corpo)
+	_elipse(img, 166, 72, 30, 15, corpo2) # tanque
+	_px(img, 118, 58, 52, 13, Color(0.30, 0.18, 0.10)) # assento de couro
+	_px(img, 118, 58, 52, 5, Color(0.45, 0.28, 0.16))
+	_elipse(img, 150, 96, 20, 16, Color(0.55, 0.58, 0.68)) # motor
+	_elipse(img, 150, 96, 12, 10, Color(0.35, 0.38, 0.48))
+	_linha_px(img, Vector2(196, 80), Vector2(216, 118), 9, Color(0.65, 0.68, 0.78)) # garfo
+	_linha_px(img, Vector2(192, 72), Vector2(176, 48), 8, Color(0.25, 0.20, 0.18)) # guidao
+	_linha_px(img, Vector2(176, 48), Vector2(160, 44), 7, Color(0.25, 0.20, 0.18))
+	_elipse(img, 204, 66, 13, 13, cont) # farol
+	_elipse(img, 206, 66, 10, 10, Color(1, 0.92, 0.55))
+	_elipse(img, 209, 63, 4, 4, Color.WHITE)
+	_linha_px(img, Vector2(128, 104), Vector2(84, 116), 10, Color(0.55, 0.58, 0.68)) # escapamento
+	_px(img, 70, 110, 18, 12, Color(0.75, 0.78, 0.88))
+	_px(img, 138, 50, 34, 8, Color(1, 0.78, 0.30)) # faixa dourada
+	tex_moto = ImageTexture.create_from_image(img)
+
+func _draw_moto(centro: Vector2, escala: float, flip: bool,
+		rot: float = 0.0) -> void:
+	# textura cacheada + farol/rastro animados por cima (barato)
+	var dir_f := -1.0 if flip else 1.0
+	var farol := centro + Vector2(78.0 * escala * dir_f, -8.0 * escala).rotated(rot)
+	draw_circle(farol, 30.0 * escala, Color(1, 0.92, 0.55, 0.20))
+	draw_colored_polygon(PackedVector2Array([farol,
+		farol + Vector2(120.0 * escala * dir_f, -26.0 * escala).rotated(rot),
+		farol + Vector2(120.0 * escala * dir_f, 30.0 * escala).rotated(rot)]),
+		Color(1, 0.92, 0.55, 0.10))
+	draw_set_transform(centro + shake_off, rot,
+		Vector2(-escala if flip else escala, escala))
+	if tex_moto != null:
+		draw_texture_rect(tex_moto, Rect2(-128, -92, 256, 144), false)
+	draw_set_transform(shake_off, 0, Vector2.ONE)
 
 # ---------------- fase (montada do template curado) ----------------
 func _build_level() -> void:
@@ -692,44 +1381,130 @@ func _build_level() -> void:
 	platforms.clear()
 	for pl in tpl["plats"]:
 		platforms.append(Rect2(float(pl[0]), float(pl[1]), float(pl[2]), 18))
-	# inimigos iniciais (nunca no respiro nem na arena)
+	# inimigos iniciais (nunca no respiro nem na arena) + encontros
+	# desenhados por trecho (v4.4.0): pontos do template, pontos entre
+	# eles, atiradores/voadores nas plataformas e elites deterministicos.
+	# Densidade escala com pressao da fase e dificuldade.
 	enemies.clear()
+	defesa = {}
+	aneis_voo.clear()
+	obstaculos_voo.clear()
 	var mix: Array = f["inimigos"]
 	var spots: Array = tpl["inimigos"]
+	var estrutura: String = str(f.get("estrutura", "emboscada"))
+	var densidade: float = _dif("densidade") * float(f.get("pressao", 1.0))
+	var rng_enc := RandomNumberGenerator.new()
+	rng_enc.seed = int(f["semente"]) + 991
+	var contador_spawn := 0
 	for i in spots.size():
 		var x := float(spots[i])
 		if x > respiro_x - 260.0:
 			continue
 		var tipo: String = mix[i % mix.size()]
-		_spawn(tipo, x, _y_do_tipo(tipo))
-	# ondas roteirizadas por gatilho de posicao
+		contador_spawn += 1
+		_spawn(tipo, x, _y_do_tipo(tipo), _elite_deterministico(contador_spawn, estrutura))
+		# companheiro de encontro: pares combinados (chao + voador/atirador)
+		if rng_enc.randf() < 0.62 * densidade and x + 190.0 < respiro_x - 300.0:
+			var tipo2: String = mix[(i + 3) % mix.size()]
+			contador_spawn += 1
+			_spawn(tipo2, x + rng_enc.randf_range(150.0, 230.0),
+				_y_do_tipo(tipo2), _elite_deterministico(contador_spawn, estrutura))
+	# plataformas com guardiao (estrutura plataformas/subida/ponte ou sorte)
+	var plats_altas_enc: Array = []
+	for pl in platforms:
+		if pl.position.y < GROUND_Y - 40.0 and pl.position.x < respiro_x - 320.0:
+			plats_altas_enc.append(pl)
+	for i in plats_altas_enc.size():
+		var chance: float = 0.30
+		if estrutura in ["plataformas", "subida", "ponte"]:
+			chance = 0.62
+		if rng_enc.randf() < chance * densidade:
+			var pr: Rect2 = plats_altas_enc[i]
+			var tipo_p: String = mix[(i + 5) % mix.size()]
+			contador_spawn += 1
+			_spawn(tipo_p, pr.get_center().x,
+				pr.position.y if _eh_terrestre(tipo_p) else _y_do_tipo(tipo_p),
+				_elite_deterministico(contador_spawn, estrutura))
+	# mini-chefe no meio da fase (nao trava o avanco: da pra passar correndo)
+	mini_chefe_pos = Vector2.ZERO
+	if estrutura == "mini_chefe" or int(f["pos"]) % 4 == 3:
+		var tipo_mini: String = mix[mix.size() - 1]
+		if "Cão de Três Cabeças" in str(f["boss"]):
+			tipo_mini = "cao_tres_cabecas"
+		elif "Basilisco" in str(f["boss"]):
+			tipo_mini = "basilisco"
+		elif "Dragão" in str(f["boss"]):
+			tipo_mini = "dragao"
+		var x_mini: float = clampf(world_w * 0.56, 900.0, respiro_x - 520.0)
+		mini_chefe_pos = Vector2(x_mini, _y_do_tipo(tipo_mini))
+		_spawn(tipo_mini, x_mini, _y_do_tipo(tipo_mini), true, true)
+	# circulo de defesa / sala de ondas opcional com recompensa (sem trava)
+	if estrutura in ["defesa", "ondas_opcional"]:
+		defesa = {"x": clampf(world_w * 0.46, 850.0, respiro_x - 700.0),
+			"ativa": false, "onda": 0, "t": 0.0, "feita": false,
+			"tipo": estrutura}
+	# ondas roteirizadas por gatilho: mais bichos, dos dois lados as vezes
 	ondas.clear()
-	for o in tpl["ondas"]:
-		ondas.append({"gatilho": float(o[0]), "quantos": int(o[1]),
-			"dx": float(o[2]), "feita": false})
+	for oi in tpl["ondas"].size():
+		var o: Array = tpl["ondas"][oi]
+		var quantos: int = maxi(2, int(round(float(o[1]) * 1.6 * densidade)))
+		ondas.append({"gatilho": float(o[0]), "quantos": quantos,
+			"dx": float(o[2]), "feita": false,
+			"dois_lados": estrutura == "emboscada" or oi == 1})
 	# zonas do elemento do mundo (posicoes deterministicas sobre o chao)
 	zonas.clear()
 	var elemento: String = f["elemento"]
 	if elemento in ["teia", "runa", "espinhos", "lava"]:
 		var rng_z := RandomNumberGenerator.new()
 		rng_z.seed = int(f["semente"]) + 31
-		for frac in [0.24, 0.44, 0.64]:
+		for frac in [0.18, 0.34, 0.50, 0.66, 0.80]:
 			var zx: float = world_w * frac + rng_z.randf_range(-90.0, 90.0)
 			if _chao_em(zx + 45.0) and zx < respiro_x - 320.0:
-				zonas.append({"x": zx, "w": 96.0, "tipo": elemento})
-	# itens: cura/municao/vassoura nas plataformas + cura no respiro
+				zonas.append({"x": zx, "w": 118.0, "tipo": elemento})
+	# itens (v4.4.0): cura ESCASSA e conquistada (plataforma arriscada ou
+	# recompensa), municao curta, vassoura so em fase especifica com
+	# trecho de voo desenhado -- nunca garantida nem colada no chefao.
 	pickups.clear()
-	var tipos_item := ["vida", "municao", "vassoura", "vida", "municao"]
 	var plats_altas: Array = []
 	for pl in platforms:
 		if pl.position.y < GROUND_Y - 40.0:
 			plats_altas.append(pl)
+	var tipos_item: Array = ["municao"]
+	if int(f["idx"]) % 3 == 1 or _dificuldade() == 0:
+		tipos_item.append("vida")
+	tipos_item.append(["pocao", "energia", "escudo", "municao"][int(f["idx"]) % 4])
 	for i in mini(tipos_item.size(), plats_altas.size()):
-		var pr: Rect2 = plats_altas[[1, 3, 5, 2, 4][i] % plats_altas.size()]
+		var pr: Rect2 = plats_altas[[3, 1, 5][i] % plats_altas.size()]
 		pickups.append({"tipo": tipos_item[i],
 			"pos": Vector2(pr.get_center().x, pr.position.y - 42.0)})
-	pickups.append({"tipo": "vida", "pos": Vector2(respiro_x + 70.0, GROUND_Y - 46.0)})
+	# respiro: municao garantida, cura so no FACIL (no resto, a fogueira
+	# do checkpoint e a cura -- ver CURA_RESPIRO)
 	pickups.append({"tipo": "municao", "pos": Vector2(respiro_x - 60.0, GROUND_Y - 46.0)})
+	if _dificuldade() == 0:
+		pickups.append({"tipo": "vida", "pos": Vector2(respiro_x + 70.0, GROUND_Y - 46.0)})
+	if bool(f.get("tem_vassoura", false)) and not plats_altas.is_empty():
+		# vassoura no primeiro terco, em plataforma alta: recompensa, e o
+		# voo vira trecho proprio (aneis + obstaculos + voadores)
+		var pr_v: Rect2 = plats_altas[1 % plats_altas.size()]
+		var pos_v := Vector2(pr_v.get_center().x, pr_v.position.y - 52.0)
+		var eh_moto: bool = bool(f.get("tem_moto", false))
+		pickups.append({"tipo": "moto" if eh_moto else "vassoura", "pos": pos_v})
+		# itens coletaveis no trecho de voo (recompensa, nao cura infinita)
+		pickups.append({"tipo": "pocao", "pos": pos_v + Vector2(760, -190)})
+		pickups.append({"tipo": "energia", "pos": pos_v + Vector2(1420, -150)})
+		pickups.append({"tipo": "escudo", "pos": pos_v + Vector2(2080, -190)})
+		for k in 6:
+			aneis_voo.append({"pos": Vector2(pos_v.x + 420.0 + k * 330.0,
+				235.0 + sin(float(k) * 1.25) * 95.0), "pego": false})
+		for k in 4:
+			obstaculos_voo.append({"pos": Vector2(pos_v.x + 600.0 + k * 470.0,
+				300.0 + cos(float(k) * 1.7) * 110.0)})
+		var voadores: Array = ["bat", "coruja_eclipse", "livro_voador",
+			"aguia_gelo", "bruxa_voadora", "ghost"]
+		for k in 3:
+			var tv: String = voadores[(int(f["mundo"]) + k) % voadores.size()]
+			if tv in mix or tv == "bat" or tv == "ghost":
+				_spawn(tv, pos_v.x + 750.0 + k * 620.0, 250.0 + k * 35.0)
 	# cristais: fileiras no chao, arcos sobre buracos, pontos nas plataformas
 	crystals.clear()
 	var rng := RandomNumberGenerator.new()
@@ -776,24 +1551,53 @@ func _build_level() -> void:
 	placas.clear()
 	placas.append({"x": 300.0, "texto": _texto_placa_inicial(f)})
 	placas.append({"x": respiro_x - 40.0,
-		"texto": "Respiro: cure-se. O chefão " + str(f["boss"]).split(",")[0] + " espera adiante!"})
+		"texto": "Respiro: a fogueira cura um pouco. O chefão " + str(f["boss"]).split(",")[0] + " espera adiante!"})
+	if estrutura == "mini_chefe" or mini_chefe_pos != Vector2.ZERO:
+		placas.append({"x": maxf(mini_chefe_pos.x - 520.0, 420.0),
+			"texto": "Mini-chefe adiante! Dá pra passar correndo... se conseguir."})
+	if not defesa.is_empty():
+		placas.append({"x": maxf(float(defesa["x"]) - 420.0, 420.0),
+			"texto": "Círculo roxo: defesa opcional. Aguente as ondas e ganhe recompensa!"})
+	if bool(f.get("tem_vassoura", false)):
+		placas.append({"x": 620.0,
+			"texto": "Tem moto voadora escondida no alto nesta fase. Voe pelos anéis!"
+				if bool(f.get("tem_moto", false)) else
+				"Tem vassoura escondida no alto nesta fase. Voe pelos anéis!"})
 	# chefao proprio da fase
-	var boss_hp: float = float(f["boss_hp"]) * (1.35 if modo_eclipse else 1.0)
+	var boss_hp: float = float(f["boss_hp"]) * _dif("hp_chefe") \
+		* (1.65 if modo_eclipse else 1.0)
 	boss = {"pos": Vector2(arena_x + 540.0, GROUND_Y), "hp": boss_hp, "hp_max": boss_hp,
 		"vel": Vector2.ZERO, "t": 0.0, "dir": -1, "ground": true, "hit_t": 0.0,
 		"fase": "persegue", "ataque": "", "tele_t": 0.0, "tele_total": 0.95,
 		"alvo_x": 0.0, "enfureceu": false, "padrao": f["padrao"], "padrao_i": 0,
-		"reforcos_usados": 0, "chuva_xs": [], "estado_t": 0.0,
+		"reforcos_usados": 0, "chuva_xs": [], "estado_t": 0.0, "cadeia": 0,
 		"escudo": bool(f.get("boss_escudo", false)), "bloqueio_cd": 0.0}
 	boss_active = false
 	boss_defeated = false
 
+func _eh_terrestre(tipo: String) -> bool:
+	return tipo in ["spider", "knight", "lobo_musgo", "bruxa_mercado",
+		"espantalho", "armadura_oca", "esqueleto", "escorpiao_ouro",
+		"yeti", "cultista", "golem_lava", "cao_tres_cabecas", "basilisco"]
+
 func _y_do_tipo(tipo: String) -> float:
-	if tipo == "bat":
-		return 290.0
-	if tipo == "ghost":
-		return 365.0
+	match tipo:
+		"bat", "coruja_eclipse", "aguia_gelo", "bruxa_voadora":
+			return 270.0
+		"dragao":
+			return 300.0
+		"ghost", "livro_voador":
+			return 350.0
 	return GROUND_Y
+
+func _elite_deterministico(n: int, estrutura: String) -> bool:
+	# elite ocasional e previsivel: ~1 a cada 6, mais na cacada/dificil
+	var passo := 6
+	if estrutura == "cacada":
+		passo = 4
+	if _dificuldade() == 2:
+		passo = maxi(passo - 1, 3)
+	return n % passo == 0
 
 func _chao_em(x: float) -> bool:
 	for g in grounds:
@@ -830,18 +1634,34 @@ func _texto_placa_inicial(f: Dictionary) -> String:
 			+ " bloqueia de frente (BLOQUEIO). Acerte pelas costas, por cima ou no ABERTO!"
 	return "Chefão desta fase: " + str(f["boss"]).split(",")[0] + ". Observe o aviso vermelho!"
 
-func _spawn(tipo: String, x: float, y: float) -> void:
+func _spawn(tipo: String, x: float, y: float, elite: bool = false,
+		mini_chefe: bool = false) -> void:
 	var f: Dictionary = fase_atual()
-	var base_hp: float = {"spider": 40.0, "ghost": 35.0, "bat": 25.0, "knight": 90.0}[tipo]
-	var hp: float = base_hp * float(f["escala_hp"]) * (1.3 if modo_eclipse else 1.0)
+	var dados: Dictionary = CRIATURAS.get(tipo, CRIATURAS["spider"])
+	var hp: float = float(dados["hp"]) * float(f["escala_hp"]) \
+		* _dif("hp_inimigo") * (1.55 if modo_eclipse else 1.0)
+	var escala := 1.0
+	if elite:
+		hp *= 2.2
+		escala = 1.32
+	if mini_chefe:
+		hp *= 4.2
+		escala = 1.68
 	# variante do mundo: tinta propria (identidade sem binario)
 	var tinta: Color = [Color(1, 1, 1), Color(1.1, 0.92, 0.85),
 		Color(0.88, 0.94, 1.15), Color(0.92, 1.12, 0.95),
 		Color(0.9, 1.05, 1.15), Color(1.15, 0.85, 0.85)][int(f["mundo"])]
+	if elite:
+		tinta = Color(1.25, 1.05, 0.55)
 	enemies.append({"tipo": tipo, "pos": Vector2(x, y), "hp": hp, "hp_max": hp,
 		"t": randf() * 10.0, "dir": -1, "flee": 0.0, "slow": 0.0, "base_y": y,
 		"base_x": x, "hit_t": 0.0, "estado": "patrulha", "estado_t": 0.0,
-		"cd": randf_range(0.6, 1.6), "tinta": tinta, "kb": Vector2.ZERO})
+		"cd": randf_range(0.35, 1.1), "tinta": tinta, "kb": Vector2.ZERO,
+		"elite": elite, "mini_chefe": mini_chefe, "escala": escala,
+		"reviveu": false, "invocacoes": 0, "defesa": false, "cabeca": 0, "olhar_t": 0.0,
+		"dano_contato": float(dados["dano"]) * float(f.get("escala_dano", 1.0))
+			* _dif("dano_inimigo") * (1.5 if elite else 1.0)
+			* (1.8 if mini_chefe else 1.0)})
 
 func start_game(missao: int = 0) -> void:
 	relampago_prox = randf_range(2.5, 6.0)
@@ -870,8 +1690,12 @@ func start_game(missao: int = 0) -> void:
 	p_pos = checkpoint
 	p_vel = Vector2.ZERO
 	flying = 0.0
+	veiculo = "vassoura"
+	escudo_t = 0.0
+	petrificado_t = 0.0
+	rastros_lava.clear()
 	vassoura_inclina = 0.0
-	special_meter = 35.0
+	special_meter = 0.0
 	power_idx = 0
 	ammo.clear()
 	for p in Powers.LIST:
@@ -1054,15 +1878,35 @@ func _input(event: InputEvent) -> void:
 			elif k == KEY_R:
 				_personagem_aleatorio()
 			return
+		if state == "dificuldade":
+			if k == KEY_LEFT:
+				dificuldade_foco = wrapi(dificuldade_foco - 1, 0, 3)
+			elif k == KEY_RIGHT:
+				dificuldade_foco = wrapi(dificuldade_foco + 1, 0, 3)
+			elif k == KEY_ENTER or k == KEY_SPACE:
+				_escolher_dificuldade(dificuldade_foco)
+			elif k == KEY_ESCAPE and bool(opcoes.get("dificuldade_escolhida", false)):
+				state = "title"
+			return
+		if state == "idioma":
+			if k == KEY_LEFT:
+				idioma_foco = wrapi(idioma_foco - 1, 0, 3)
+			elif k == KEY_RIGHT:
+				idioma_foco = wrapi(idioma_foco + 1, 0, 3)
+			elif k == KEY_ENTER or k == KEY_SPACE:
+				_escolher_idioma(idioma_foco)
+			elif k == KEY_ESCAPE:
+				state = "title"
+			return
 		if state == "title":
 			if show_help:
 				show_help = false
 				return
 			if k == KEY_UP:
-				title_foco = wrapi(title_foco - 1, 0, 5)
+				title_foco = wrapi(title_foco - 1, 0, 7)
 				_som_extra("selecao", 1.1)
 			elif k == KEY_DOWN:
-				title_foco = wrapi(title_foco + 1, 0, 5)
+				title_foco = wrapi(title_foco + 1, 0, 7)
 				_som_extra("selecao", 1.1)
 			elif k == KEY_ENTER or k == KEY_SPACE:
 				_ativar_titulo(title_foco)
@@ -1165,7 +2009,7 @@ func _mudar_foco(dir: int) -> void:
 
 # botoes do titulo / pausa (retangulos compartilhados desenho+toque)
 func _title_btn_rect(i: int) -> Rect2:
-	return Rect2(426, 326 + i * 56, 300, 48)
+	return Rect2(401, 314 + i * 44, 350, 40)
 
 func _ativar_titulo(i: int) -> void:
 	title_foco = i
@@ -1180,12 +2024,20 @@ func _ativar_titulo(i: int) -> void:
 			_abrir_criar()
 		2:
 			som.tocar("clique")
-			show_help = true
+			dificuldade_foco = _dificuldade()
+			state = "dificuldade"
 		3:
+			som.tocar("clique")
+			idioma_foco = _idioma()
+			state = "idioma"
+		4:
+			som.tocar("clique")
+			show_help = true
+		5:
 			som.tocar("clique")
 			opcoes_volta = "title"
 			state = "opcoes"
-		4:
+		6:
 			som.tocar("clique")
 			opcoes_volta = "title"
 			state = "colecao"
@@ -1194,7 +2046,7 @@ func _pause_btn_rect(i: int) -> Rect2:
 	return Rect2(426, 214 + i * 55, 300, 48)
 
 func _opcao_linha_rect(i: int) -> Rect2:
-	return Rect2(276, 104 + i * 36, 600, 33)
+	return Rect2(276, 96 + i * 33, 600, 30)
 
 func _tap(m: Vector2) -> void:
 	# clique/toque em menus e botoes (coordenadas de tela)
@@ -1203,11 +2055,21 @@ func _tap(m: Vector2) -> void:
 		_save()
 		return
 	match state:
+		"dificuldade":
+			for b in 3:
+				if _dificuldade_card_rect(b).has_point(m):
+					_escolher_dificuldade(b)
+					return
+		"idioma":
+			for b in 3:
+				if _idioma_card_rect(b).has_point(m):
+					_escolher_idioma(b)
+					return
 		"title":
 			if show_help:
 				show_help = false
 				return
-			for b in 5:
+			for b in 7:
 				if _title_btn_rect(b).has_point(m):
 					_ativar_titulo(b)
 					return
@@ -1290,6 +2152,8 @@ func _tap(m: Vector2) -> void:
 					return
 
 const OPCOES_LINHAS := [
+	["idioma", "IDIOMA"],
+	["dificuldade", "DIFICULDADE"],
 	["ui_escala", "Tamanho da interface"],
 	["contraste", "Contraste alto"],
 	["reduzir_shake", "Reduzir tremida de tela"],
@@ -1306,6 +2170,10 @@ const OPCOES_LINHAS := [
 
 func _opcao_valor_texto(chave: String) -> String:
 	match chave:
+		"idioma":
+			return I18n.IDIOMAS[_idioma()]
+		"dificuldade":
+			return _nome_dificuldade()
 		"ui_escala", "touch_opacidade", "touch_tamanho":
 			return str(int(round(float(_op(chave)) * 100.0))) + "%"
 		"qualidade":
@@ -1324,6 +2192,14 @@ func _opcao_valor_texto(chave: String) -> String:
 
 func _ajustar_opcao(chave: String, dir: int) -> void:
 	match chave:
+		"idioma":
+			opcoes["idioma"] = wrapi(_idioma() + dir, 0, 3)
+			_largura_cache.clear()
+			nome_edit.placeholder_text = _tr("Digite o nome...")
+		"dificuldade":
+			opcoes["dificuldade"] = wrapi(_dificuldade() + dir, 0, 3)
+			opcoes["dificuldade_escolhida"] = true
+			_apply_upgrades()
 		"qualidade":
 			opcoes[chave] = (int(_op(chave)) + dir + 3) % 3
 		"ui_escala":
@@ -1524,6 +2400,7 @@ func _process(delta: float) -> void:
 			if combo_t <= 0.0:
 				combo = 0
 		_update_player(delta)
+		_update_defesa(delta)
 		_update_enemies(delta)
 		_update_shots(delta)
 		_update_boss(delta)
@@ -1644,6 +2521,8 @@ func _update_player(delta: float) -> void:
 	p_anim += delta
 	p_shoot_cd -= delta
 	p_invuln -= delta
+	escudo_t = maxf(0.0, escudo_t - delta)
+	petrificado_t = maxf(0.0, petrificado_t - delta)
 	p_coyote -= delta
 	p_jump_buffer -= delta
 	if _up("regen") > 0 and p_hp > 0.0:
@@ -1658,6 +2537,8 @@ func _update_player(delta: float) -> void:
 	p_crouch = (Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)) \
 		and p_ground and flying <= 0.0
 	var speed: float = (340.0 if not p_crouch else 0.0) * (1.0 + 0.12 * _up("velocidade"))
+	if petrificado_t > 0.0:
+		speed *= 0.35 # olhar do basilisco: lento, nao travado
 	var elemento: String = str(fase_atual()["elemento"])
 	if elemento == "teia" and p_ground and _em_zona("teia"):
 		speed *= 0.45 # teia da floresta gruda nos pes
@@ -1697,7 +2578,8 @@ func _update_player(delta: float) -> void:
 		flying -= delta
 		if flying <= 0.0:
 			flying = 0.0
-			_popup(p_pos + Vector2(0, -150), "A vassoura cansou!",
+			_popup(p_pos + Vector2(0, -150),
+				"A moto cansou!" if veiculo == "moto" else "A vassoura cansou!",
 				Color(1, 0.85, 0.45), 26)
 			_burst(p_pos + Vector2(0, -40), Color(1, 0.85, 0.4), 16, 200.0)
 			som.tocar("vassoura", 0.7, -4.0)
@@ -1710,7 +2592,7 @@ func _update_player(delta: float) -> void:
 		if touch_mode and joy_knob.y < -30.0:
 			vy -= 1.0
 		p_vel.y = vy * 300.0
-		p_vel.x = move * 400.0
+		p_vel.x = move * (470.0 if veiculo == "moto" else 400.0)
 		# inclinacao da vassoura segue a subida/descida, suave
 		var alvo_inclina: float = clampf(p_vel.y / 300.0, -1.0, 1.0) \
 			* 0.24 * p_facing
@@ -1823,13 +2705,13 @@ func _update_player(delta: float) -> void:
 			checkpoint_idx = ci
 			checkpoint = Vector2(cx, GROUND_Y)
 			var respiro: bool = ci == checkpoints_fase.size() - 1
-			p_hp = minf(p_hp_max, p_hp + (45.0 if respiro else 20.0))
+			p_hp = minf(p_hp_max, p_hp + (CURA_RESPIRO if respiro else CURA_CHECKPOINT) * _dif("cura"))
 			som.tocar("checkpoint")
 			if respiro:
 				_som_intensidade(0)
 				_som_extra("cura")
-			_show_msg("Respiro! Fogueira acesa, +45 de vida" if respiro
-				else "Checkpoint! +20 de vida")
+			_show_msg("Respiro! Fogueira acesa, +" + str(int(CURA_RESPIRO * _dif("cura"))) + " de vida" if respiro
+				else "Checkpoint! +" + str(int(CURA_CHECKPOINT * _dif("cura"))) + " de vida")
 			_burst(p_pos + Vector2(0, -70), Color(0.55, 1, 0.7), 18, 240.0)
 	# zonas perigosas/trampolim do elemento do mundo
 	if p_ground and flying <= 0.0:
@@ -1841,27 +2723,32 @@ func _update_player(delta: float) -> void:
 			_popup(p_pos + Vector2(0, -150), "RUNA!", COR_CIANO, 30)
 			_burst(p_pos, COR_CIANO, 20, 300.0)
 		elif _em_zona("espinhos"):
-			_hurt(12.0)
+			_hurt(16.0)
 		elif _em_zona("lava"):
-			_hurt(14.0)
-	# ondas roteirizadas: surgem a frente ao cruzar o gatilho (sem trava)
+			_hurt(19.0)
+	# ondas roteirizadas: surgem ao cruzar o gatilho (sem trava de matar
+	# todos); emboscada vem dos DOIS lados, com aviso, nunca em cima
 	if not boss_active:
 		for o in ondas:
 			if not o["feita"] and p_pos.x > float(o["gatilho"]):
 				o["feita"] = true
 				var mix_o: Array = fase_atual()["inimigos"]
 				for k in int(o["quantos"]):
-					if enemies.size() >= 14:
+					if enemies.size() >= 18:
 						break
 					var tipo_o: String = mix_o[(k + int(o["gatilho"]) / 100) % mix_o.size()]
-					var sx: float = clampf(p_pos.x + float(o["dx"]) + k * 130.0,
+					var lado: float = 1.0
+					if bool(o.get("dois_lados", false)) and k % 2 == 1:
+						lado = -1.0
+					var sx: float = clampf(p_pos.x + lado * (float(o["dx"]) + (k / 2) * 140.0),
 						80.0, respiro_x - 200.0)
-					_spawn(tipo_o, sx, _y_do_tipo(tipo_o))
+					if absf(sx - p_pos.x) < 360.0:
+						sx = clampf(p_pos.x + lado * 430.0, 80.0, respiro_x - 200.0)
+					_spawn(tipo_o, sx, _y_do_tipo(tipo_o), k == int(o["quantos"]) - 1 and int(o["quantos"]) >= 4)
 					_burst(Vector2(sx, GROUND_Y - 50), Color(0.75, 0.6, 1), 12, 220.0)
 				_som_intensidade(1)
-				if int(o["quantos"]) >= 3:
-					_popup(p_pos + Vector2(260, -210), "EMBOSCADA!", Color(1, 0.6, 0.5), 36)
-					som.tocar("telegrafo", 0.8, -4.0)
+				_popup(p_pos + Vector2(0, -215), "EMBOSCADA!", Color(1, 0.6, 0.5), 36)
+				som.tocar("telegrafo", 0.8, -4.0)
 	# alavanca abre a grade do segredo e acende o portal de retorno
 	portal_cd = maxf(0.0, portal_cd - delta)
 	if not alavanca_usada and absf(p_pos.x - alavanca_pos.x) < 62.0 and p_ground:
@@ -1890,6 +2777,11 @@ func _update_player(delta: float) -> void:
 		portal_pos = portal_destino + Vector2(-70, 0) \
 			if portal_destino.y >= GROUND_Y - 4.0 else portal_destino + Vector2(0, 0)
 		portal_destino = volta + Vector2(-120, 0)
+	# corpo acompanha a mira: a varinha fica na frente, nunca no rosto
+	if state == "play":
+		var mira_agora := _direcao_mira()
+		if absf(mira_agora.x) > 0.25:
+			p_facing = 1 if mira_agora.x > 0.0 else -1
 	# atirar
 	if p_shoot_cd <= 0.0 and not p_crouch:
 		if touch_mode:
@@ -1901,11 +2793,7 @@ func _update_player(delta: float) -> void:
 				and _hotbar_slot_at(mouse) < 0 and not _mute_rect().has_point(mouse) \
 				and not _pause_rect().has_point(mouse)) or Input.is_key_pressed(KEY_J)
 			if want_shoot:
-				var origin := p_pos + Vector2(p_facing * 36.0, -88.0)
-				var dir: Vector2 = (mouse + Vector2(camera_x, 0)) - origin
-				if dir.length() < 8.0:
-					dir = Vector2(p_facing, 0)
-				_shoot(dir.normalized())
+				_shoot(_direcao_mira())
 	if p_pos.x > arena_x and not boss_active and not boss_defeated:
 		boss_active = true
 		boss_bar_t = 0.0
@@ -1920,7 +2808,7 @@ func _update_player(delta: float) -> void:
 
 func _mira_assistida(dir: Vector2) -> Vector2:
 	# magnetismo leve: inimigo proximo dentro de um cone puxa a mira um pouco
-	var origem := p_pos + Vector2(p_facing * 36.0, -88.0)
+	var origem := _ponta_varinha(dir)
 	var melhor: Vector2 = dir
 	var melhor_ang := deg_to_rad(15.0)
 	var alvos: Array = []
@@ -1960,8 +2848,10 @@ func _shoot(dir: Vector2) -> void:
 	cam_kick = -dir * 3.0
 	if ammo[power_idx] > 0:
 		ammo[power_idx] -= 1
-	var origin := p_pos + Vector2(p_facing * 36.0, -88.0)
-	p_facing = 1 if dir.x >= 0.0 else -1
+	if absf(dir.x) > 0.05:
+		p_facing = 1 if dir.x > 0.0 else -1
+	# TODA magia nasce na ponta/gema da unica varinha
+	var origin := _ponta_varinha(dir)
 	var dano: float = float(pw["dano"]) * _dano_mult()
 	match pw["id"]:
 		"luz":
@@ -1972,7 +2862,7 @@ func _shoot(dir: Vector2) -> void:
 			for e in enemies:
 				var c: Vector2 = e["pos"] + Vector2(0, -34)
 				if _dist_to_segment(c, origin, end) < 70.0:
-					_damage_enemy(e, dano, dir)
+					_damage_enemy(e, dano, dir, str(pw["id"]))
 					if e["tipo"] in ["spider", "ghost"]:
 						e["flee"] = 3.0 # luz espanta aranhas e fantasmas!
 			if boss_active and _dist_to_segment(boss["pos"] + Vector2(0, -70), origin, end) < 110.0:
@@ -1986,11 +2876,11 @@ func _shoot(dir: Vector2) -> void:
 			_shake(11.0, 0.4)
 			_hitstop(70)
 			var raio_nova: float = 520.0 * (1.0 + 0.25 * _up("nova"))
-			_burst(p_pos + Vector2(0, -60), pw["cor"], 80, 640.0)
+			_burst(origin, pw["cor"], 80, 640.0) # NOVA nasce na gema da varinha
 			_popup(p_pos + Vector2(0, -170), "NOVA ARCANA!", pw["cor"], 44)
 			for e in enemies:
 				if e["pos"].distance_to(p_pos) < raio_nova:
-					_damage_enemy(e, dano * (1.0 + 0.5 * _up("nova")), (e["pos"] - p_pos).normalized())
+					_damage_enemy(e, dano * (1.0 + 0.5 * _up("nova")), (e["pos"] - p_pos).normalized(), "nova")
 			if boss_active and boss["pos"].distance_to(p_pos) < raio_nova + 40.0:
 				_damage_boss(dano * (1.0 + 0.5 * _up("nova")))
 		"granada":
@@ -2014,31 +2904,70 @@ func _roll_crit(dano: float) -> Array:
 		return [dano * 2.0, true]
 	return [dano, false]
 
-func _damage_enemy(e: Dictionary, dano_base: float, dir: Vector2) -> void:
+func _damage_enemy(e: Dictionary, dano_base: float, dir: Vector2,
+		fonte: String = "varinha") -> void:
 	if e.get("morto", false):
 		return
-	var roll := _roll_crit(dano_base)
+	if str(e.get("estado", "")) == "enterrado" and fonte not in ["explosao", "granada", "nova"]:
+		_popup(e["pos"] + Vector2(0, -80), "BLOQUEIO", Color(0.65, 0.9, 1.0), 26)
+		return # escorpiao enterrado: so area acerta (contra-jogo claro)
+	var dados_e: Dictionary = CRIATURAS.get(str(e["tipo"]), {})
+	var mult_fonte := 1.0
+	if fonte == str(dados_e.get("fraqueza", "")) or \
+			(fonte == "granada" and str(dados_e.get("fraqueza", "")) == "explosao"):
+		mult_fonte = float(dados_e.get("mult_fraqueza", 1.5))
+	elif fonte == str(dados_e.get("resiste", "")):
+		mult_fonte = 0.45
+	var roll := _roll_crit(dano_base * mult_fonte)
 	var dano: float = roll[0]
 	var crit: bool = roll[1]
+	if mult_fonte > 1.0 and randf() < 0.35:
+		_popup(e["pos"] + Vector2(0, -150), "FRAQUEZA!", Color(1, 0.85, 0.3), 28)
+	if str(e["tipo"]) == "cultista" and str(e.get("estado", "")) == "canalizando":
+		e["estado"] = "patrulha"
+		e["cd"] = 1.6 # bater interrompe a invocacao
+	if str(e["tipo"]) == "bruxa_voadora":
+		e["flee"] = maxf(float(e.get("flee", 0.0)), 0.7) # apanhou: foge e volta
 	e["hp"] -= dano
 	e["hit_t"] = 0.12
 	var peso: float = 0.3 if e["tipo"] == "knight" else 1.0
 	e["kb"] = e.get("kb", Vector2.ZERO) + dir * 300.0 * peso + Vector2(0, -70.0 * peso)
-	special_meter = min(100.0, special_meter + 4.0 * (1.0 + 0.4 * _up("nova")))
+	special_meter = min(100.0, special_meter + 2.2 * (1.0 + 0.4 * _up("nova")))
 	_add_combo(1)
 	som.tocar("acerto", 1.0 + minf(combo * 0.012, 0.5), -5.0)
 	_popup(e["pos"] + Vector2(randf_range(-18, 18), -105),
 		("CRIT " if crit else "") + str(int(round(dano))),
 		Color(1, 0.85, 0.25) if crit else Color(1, 1, 1), 30 if crit else 21)
 	_burst(e["pos"] + Vector2(0, -34), Color(1, 0.8, 0.4), 6, 200.0)
+	if e["hp"] <= 0.0 and str(e["tipo"]) == "esqueleto" \
+			and not bool(e.get("reviveu", false)) \
+			and fonte not in ["luz", "explosao", "granada", "nova"]:
+		e["reviveu"] = true
+		e["hp"] = float(e["hp_max"]) * 0.45
+		e["estado"] = "montando"
+		e["estado_t"] = 1.1
+		_popup(e["pos"] + Vector2(0, -140), "!", Color(0.85, 0.95, 1), 36)
+		_burst(e["pos"] + Vector2(0, -30), Color(0.92, 0.90, 0.82), 20, 260.0)
+		return
 	if e["hp"] <= 0.0:
 		e["morto"] = true
 		corpses.append({"tipo":e["tipo"], "pos":e["pos"],
 			"vel":dir * 460.0 + Vector2(0, -430.0), "rot":0.0,
-			"spin":randf_range(-7.0, 7.0), "t":1.5, "dir":e["dir"]})
-		var pontos := int(round(100.0 * _combo_mult() * (2.0 if modo_eclipse else 1.0)))
+			"spin":randf_range(-7.0, 7.0), "t":1.5, "dir":e["dir"],
+			"escala": float(e.get("escala", 1.0))})
+		var pontos := int(round(100.0 * _combo_mult() * _recompensa_mult()
+			* (2.6 if bool(e.get("elite", false)) else 1.0)
+			* (4.0 if bool(e.get("mini_chefe", false)) else 1.0)))
 		score += pontos
-		special_meter = min(100.0, special_meter + 10.0)
+		special_meter = min(100.0, special_meter + 6.0)
+		if bool(e.get("mini_chefe", false)):
+			_popup(e["pos"] + Vector2(0, -190), "MINI-CHEFE DERROTADO!",
+				Color(1, 0.85, 0.3), 34)
+			pickups.append({"tipo": "pocao", "pos": e["pos"] + Vector2(0, -60)})
+			pickups.append({"tipo": "municao", "pos": e["pos"] + Vector2(70, -60)})
+		elif bool(e.get("elite", false)):
+			pickups.append({"tipo": ["municao", "energia"][randi() % 2],
+				"pos": e["pos"] + Vector2(0, -60)})
 		som.tocar("morte_inimigo", 1.0, -3.0)
 		_shake(2.5, 0.14)
 		_burst(e["pos"] + Vector2(0, -34), Color(0.8, 0.6, 1.0), 26, 340.0)
@@ -2051,6 +2980,8 @@ func _damage_boss(dano_base: float) -> void:
 	var dano: float = roll[0]
 	if boss["fase"] == "recuperacao":
 		dano *= 1.5 # janela de punicao: desviar bem tem premio
+	elif boss["fase"] == "persegue":
+		dano *= 0.65 # ele se defende/mexe: luta longa sem ser esponja
 	boss["hp"] -= dano
 	boss_ghost_t = 0.0
 	boss["hit_t"] = 0.12
@@ -2061,7 +2992,7 @@ func _damage_boss(dano_base: float) -> void:
 		Color(1, 0.85, 0.25) if roll[1] else Color(1, 1, 1), 30 if roll[1] else 21)
 	if boss["ground"]:
 		boss["pos"].x += sign(boss["pos"].x - p_pos.x) * 3.0
-	special_meter = min(100.0, special_meter + 3.0 * (1.0 + 0.4 * _up("nova")))
+	special_meter = min(100.0, special_meter + 1.8 * (1.0 + 0.4 * _up("nova")))
 	_burst(boss["pos"] + Vector2(randf_range(-60, 60), -70), Color(1, 0.6, 0.3), 8, 260.0)
 	if boss["hp"] <= boss["hp_max"] * 0.5 and not boss["enfureceu"] and boss["hp"] > 0.0:
 		boss["enfureceu"] = true
@@ -2078,7 +3009,7 @@ func _win_mission() -> void:
 	boss_active = false
 	_som_intensidade(0)
 	_som_extra("chefao_derrotado")
-	score += int(round(2000.0 * _combo_mult() * (2.0 if modo_eclipse else 1.0)))
+	score += int(round(2000.0 * _combo_mult() * _recompensa_mult()))
 	som.tocar("explosao")
 	som.tocar("vitoria")
 	_shake(13.0, 0.55)
@@ -2096,6 +3027,8 @@ func _win_mission() -> void:
 		win_stars += 1
 	first_clear = int(stars[mission_idx]) == 0
 	stars[mission_idx] = maxi(int(stars[mission_idx]), win_stars)
+	estrelas_dificuldade[mission_idx] = maxi(
+		int(estrelas_dificuldade[mission_idx]), _dificuldade())
 	best_score[mission_idx] = maxi(int(best_score[mission_idx]), score)
 	recorde_tempo_novo = float(best_time[mission_idx]) <= 0.0 \
 		or mission_time < float(best_time[mission_idx])
@@ -2187,6 +3120,13 @@ func _hurt(dano: float, ignore_invuln: bool = false) -> void:
 		return
 	if p_invuln > 0.0 and not ignore_invuln:
 		return
+	if escudo_t > 0.0 and not ignore_invuln:
+		escudo_t = 0.0
+		p_invuln = 0.8
+		_popup(p_pos + Vector2(0, -150), "ESCUDO!", Color(0.55, 0.9, 1), 30)
+		_burst(p_pos + Vector2(0, -60), Color(0.55, 0.9, 1), 18, 280.0)
+		_som_extra("escudo")
+		return
 	p_hp -= dano * (1.25 if modo_eclipse and not ignore_invuln else 1.0)
 	hp_ghost_t = 0.0
 	p_squash = 0.65
@@ -2211,10 +3151,74 @@ func _hurt(dano: float, ignore_invuln: bool = false) -> void:
 			p_vel = Vector2.ZERO
 			_show_msg("Você caiu! Vidas restantes: " + str(lives))
 
+func _atira_inimigo(e: Dictionary, tipo_tiro: String, vel: Vector2,
+		grav: float, dano_base: float) -> void:
+	# projetil inimigo com identidade propria e dano escalado
+	var f: Dictionary = fase_atual()
+	var dano: float = dano_base * float(f.get("escala_dano", 1.0)) \
+		* _dif("dano_inimigo") * (1.4 if bool(e.get("elite", false)) else 1.0) \
+		* (1.25 if modo_eclipse else 1.0)
+	enemy_shots.append({"pos": e["pos"] + Vector2(int(e["dir"]) * 34.0, -62.0),
+		"vel": vel, "t": 3.2, "grav": grav, "tipo": tipo_tiro, "dano": dano})
+
+func _update_defesa(delta: float) -> void:
+	# circulo de defesa/ondas opcional: sem trava, recompensa ao aguentar
+	if defesa.is_empty() or bool(defesa.get("feita", false)):
+		return
+	var dx: float = absf(p_pos.x - float(defesa["x"]))
+	if not bool(defesa.get("ativa", false)):
+		if dx < 150.0 and state == "play":
+			defesa["ativa"] = true
+			defesa["t"] = 0.6
+			_popup(p_pos + Vector2(0, -200), "EMBOSCADA!", Color(1, 0.6, 0.5), 34)
+			som.tocar("telegrafo", 0.8, -4.0)
+		return
+	# jogador pode sair: a defesa pausa, nao trava o avanco
+	if dx > 620.0:
+		return
+	defesa["t"] = float(defesa["t"]) - delta
+	var vivos_defesa := 0
+	for e in enemies:
+		if bool(e.get("defesa", false)) and not e.get("morto", false):
+			vivos_defesa += 1
+	if float(defesa["t"]) <= 0.0 and vivos_defesa == 0:
+		var onda := int(defesa["onda"]) + 1
+		defesa["onda"] = onda
+		if onda > 3:
+			defesa["feita"] = true
+			defesa["ativa"] = false
+			var premio := int(round(800.0 * _recompensa_mult()))
+			score += premio
+			_popup(p_pos + Vector2(0, -210), "DEFESA VENCIDA!",
+				Color(0.5, 1, 0.65), 38)
+			_popup(p_pos + Vector2(0, -165), "+" + str(premio),
+				Color(1, 0.9, 0.4), 28)
+			pickups.append({"tipo": "pocao",
+				"pos": Vector2(float(defesa["x"]), GROUND_Y - 60.0)})
+			pickups.append({"tipo": "escudo",
+				"pos": Vector2(float(defesa["x"]) + 90.0, GROUND_Y - 60.0)})
+			som.tocar("desbloqueio", 1.1)
+			return
+		var mix_d: Array = fase_atual()["inimigos"]
+		var quantos := 2 + onda
+		for k in quantos:
+			if enemies.size() >= 18:
+				break
+			var tipo_d: String = mix_d[(k + onda * 2) % mix_d.size()]
+			var lado := 1.0 if k % 2 == 0 else -1.0
+			var sx := clampf(float(defesa["x"]) + lado * (430.0 + k * 90.0),
+				80.0, respiro_x - 200.0)
+			_spawn(tipo_d, sx, _y_do_tipo(tipo_d), k == quantos - 1 and onda >= 2)
+			enemies[enemies.size() - 1]["defesa"] = true
+			_burst(Vector2(sx, GROUND_Y - 50), Color(0.75, 0.6, 1), 12, 220.0)
+		defesa["t"] = 1.2
+		_som_intensidade(1)
+
 func _update_enemies(delta: float) -> void:
 	# identidade por tipo: aranha patrulha e salta, morcego mergulha,
 	# fantasma some e reaparece perto, cavaleiro avanca de escudo e investe
-	var vel_mult: float = float(fase_atual()["escala_vel"])
+	var vel_mult: float = float(fase_atual()["escala_vel"]) * _dif("vel_inimigo") \
+		* (1.08 if modo_eclipse else 1.0)
 	for i in range(enemies.size() - 1, -1, -1):
 		var e: Dictionary = enemies[i]
 		if e.get("morto", false):
@@ -2246,11 +3250,11 @@ func _update_enemies(delta: float) -> void:
 				elif estado == "salto":
 					if e["estado_t"] <= 0.0:
 						e["estado"] = "patrulha"
-						e["cd"] = randf_range(1.2, 2.0)
+						e["cd"] = randf_range(0.8, 1.4)
 				elif e["flee"] > 0.0:
 					e["pos"].x += dir_sign * 165.0 * sp * delta
 				elif dist < 430.0:
-					e["pos"].x += dir_sign * 112.0 * sp * delta
+					e["pos"].x += dir_sign * 148.0 * sp * delta
 					if estado == "patrulha" and dist > 170.0 and dist < 330.0 and e["cd"] <= 0.0:
 						e["estado"] = "preparo"
 						e["estado_t"] = 0.38
@@ -2267,12 +3271,12 @@ func _update_enemies(delta: float) -> void:
 						e["estado_t"] = 0.5
 						som.tocar("telegrafo", 1.6, -10.0)
 				elif estado == "investida":
-					e["pos"].x += dir_sign * 330.0 * sp * delta
+					e["pos"].x += dir_sign * 390.0 * sp * delta
 					if e["estado_t"] <= 0.0:
 						e["estado"] = "patrulha"
-						e["cd"] = randf_range(1.6, 2.6)
+						e["cd"] = randf_range(1.1, 1.9)
 				elif dist < 560.0 and dist > 90.0:
-					e["pos"].x += dir_sign * 82.0 * sp * delta
+					e["pos"].x += dir_sign * 108.0 * sp * delta
 					if estado == "patrulha" and dist < 300.0 and e["cd"] <= 0.0 and e["flee"] <= 0.0:
 						e["estado"] = "preparo"
 						e["estado_t"] = 0.45
@@ -2282,7 +3286,7 @@ func _update_enemies(delta: float) -> void:
 					if e["estado_t"] <= 0.0:
 						# reaparece a uma distancia justa (nunca em cima)
 						var lado := -1.0 if p_pos.x > e["pos"].x else 1.0
-						e["pos"] = Vector2(clampf(p_pos.x + lado * 300.0, 80.0, world_w - 80.0),
+						e["pos"] = Vector2(clampf(p_pos.x + lado * 245.0, 80.0, world_w - 80.0),
 							p_pos.y - 120.0)
 						e["estado"] = "patrulha"
 						e["cd"] = randf_range(2.4, 3.6)
@@ -2291,7 +3295,7 @@ func _update_enemies(delta: float) -> void:
 					var target := p_pos + Vector2(0, -70)
 					var d: Vector2 = target - (e["pos"] + Vector2(0, -40))
 					if d.length() < 640.0:
-						var v: Vector2 = d.normalized() * (-165.0 if e["flee"] > 0.0 else 88.0) * sp
+						var v: Vector2 = d.normalized() * (-175.0 if e["flee"] > 0.0 else 118.0) * sp
 						e["pos"] += v * delta
 					e["pos"].y += sin(e["t"] * 3.0) * 22.0 * delta
 					if estado == "patrulha" and dist > 380.0 and dist < 700.0 and e["cd"] <= 0.0 and e["flee"] <= 0.0:
@@ -2301,7 +3305,7 @@ func _update_enemies(delta: float) -> void:
 				if estado == "mergulho":
 					var alvo_m := p_pos + Vector2(0, -60)
 					e["pos"] += (alvo_m - (e["pos"] + Vector2(0, -30))).normalized() \
-						* 330.0 * sp * delta
+						* 395.0 * sp * delta
 					if e["estado_t"] <= 0.0:
 						e["estado"] = "volta"
 						e["estado_t"] = 0.8
@@ -2310,9 +3314,9 @@ func _update_enemies(delta: float) -> void:
 					e["pos"].x += dir_sign * 90.0 * sp * delta
 					if e["estado_t"] <= 0.0:
 						e["estado"] = "patrulha"
-						e["cd"] = randf_range(1.4, 2.4)
+						e["cd"] = randf_range(0.9, 1.7)
 				elif dist < 640.0:
-					e["pos"].x += dir_sign * 150.0 * sp * delta
+					e["pos"].x += dir_sign * 178.0 * sp * delta
 					e["pos"].y = float(e["base_y"]) + sin(e["t"] * 5.0) * 46.0
 					if estado == "patrulha" and dist < 330.0 and e["cd"] <= 0.0 and e["flee"] <= 0.0:
 						e["estado"] = "preparo"
@@ -2322,6 +3326,288 @@ func _update_enemies(delta: float) -> void:
 					if e["estado_t"] <= 0.0:
 						e["estado"] = "mergulho"
 						e["estado_t"] = 0.62
+			"lobo_musgo":
+				if estado == "preparo":
+					if e["estado_t"] <= 0.0:
+						e["estado"] = "investida"
+						e["estado_t"] = 0.45
+						e["kb"] = Vector2(dir_sign * 520.0, -180.0)
+				elif estado == "investida":
+					if e["estado_t"] <= 0.0:
+						e["estado"] = "patrulha"
+						e["cd"] = randf_range(0.9, 1.6)
+				elif dist < 620.0:
+					e["pos"].x += dir_sign * 205.0 * sp * delta
+					if dist > 200.0 and dist < 380.0 and e["cd"] <= 0.0:
+						e["estado"] = "preparo"
+						e["estado_t"] = 0.34
+				e["pos"].y = GROUND_Y
+			"coruja_eclipse", "aguia_gelo":
+				if estado == "mergulho":
+					var alvo_c := p_pos + Vector2(0, -55)
+					e["pos"] += (alvo_c - (e["pos"] + Vector2(0, -30))).normalized() \
+						* (470.0 if e["tipo"] == "aguia_gelo" else 430.0) * sp * delta
+					if e["estado_t"] <= 0.0:
+						e["estado"] = "volta"
+						e["estado_t"] = 0.9
+				elif estado == "volta":
+					e["pos"].y = move_toward(e["pos"].y, float(e["base_y"]), 260.0 * delta)
+					e["pos"].x += dir_sign * 110.0 * sp * delta
+					if e["estado_t"] <= 0.0:
+						e["estado"] = "patrulha"
+						e["cd"] = randf_range(1.0, 1.8)
+				elif estado == "preparo":
+					if e["estado_t"] <= 0.0:
+						e["estado"] = "mergulho"
+						e["estado_t"] = 0.65
+				elif dist < 700.0:
+					e["pos"].x += dir_sign * 185.0 * sp * delta
+					e["pos"].y = float(e["base_y"]) + sin(e["t"] * 4.0) * 36.0
+					if dist < 420.0 and e["cd"] <= 0.0:
+						e["estado"] = "preparo"
+						e["estado_t"] = 0.36
+			"bruxa_mercado":
+				if dist < 760.0:
+					if dist < 300.0:
+						e["pos"].x -= dir_sign * 120.0 * sp * delta
+					elif dist > 480.0:
+						e["pos"].x += dir_sign * 130.0 * sp * delta
+					if e["cd"] <= 0.0 and dist < 680.0:
+						e["cd"] = randf_range(1.7, 2.5)
+						var vx := clampf((p_pos.x - e["pos"].x) * 0.85, -430.0, 430.0)
+						_atira_inimigo(e, "pocao", Vector2(vx, -430.0), 820.0, 17.0)
+						som.tocar("cuspe", 1.2, -8.0)
+				e["pos"].y = GROUND_Y
+			"espantalho":
+				e["pos"].y = GROUND_Y
+				if dist < 260.0 and e["cd"] <= 0.0:
+					e["cd"] = randf_range(2.2, 3.2)
+					_burst(e["pos"] + Vector2(0, -70), Color(0.92, 0.78, 0.38), 16, 240.0)
+					e["pos"].x = clampf(p_pos.x - p_facing * 230.0, 80.0, world_w - 80.0)
+					_burst(e["pos"] + Vector2(0, -70), Color(0.92, 0.78, 0.38), 16, 240.0)
+					som.tocar("vassoura", 1.4, -8.0)
+			"livro_voador":
+				if dist < 720.0:
+					e["pos"].x += dir_sign * (90.0 if dist > 380.0 else -70.0) * sp * delta
+					e["pos"].y = float(e["base_y"]) + sin(e["t"] * 3.4) * 52.0
+					if e["cd"] <= 0.0 and dist < 640.0:
+						e["cd"] = randf_range(1.8, 2.6)
+						var d_p: Vector2 = (p_pos + Vector2(0, -60) \
+							- (e["pos"] + Vector2(0, -40))).normalized()
+						_atira_inimigo(e, "pagina", d_p * 430.0, 0.0, 15.0)
+			"armadura_oca":
+				if estado == "giro":
+					e["pos"].x += dir_sign * 150.0 * sp * delta
+					if e["estado_t"] <= 0.0:
+						e["estado"] = "patrulha"
+						e["cd"] = randf_range(1.4, 2.2)
+				elif dist < 640.0:
+					e["pos"].x += dir_sign * 82.0 * sp * delta
+					if dist < 190.0 and e["cd"] <= 0.0:
+						e["estado"] = "giro"
+						e["estado_t"] = 0.85
+						som.tocar("telegrafo", 1.3, -10.0)
+				e["pos"].y = GROUND_Y
+			"esqueleto":
+				if estado == "montando":
+					if e["estado_t"] <= 0.0:
+						e["estado"] = "patrulha"
+						e["cd"] = 1.0
+				elif dist < 640.0:
+					e["pos"].x += dir_sign * 128.0 * sp * delta
+					if e["cd"] <= 0.0 and dist > 260.0 and dist < 620.0:
+						e["cd"] = randf_range(2.0, 3.0)
+						var vx2 := clampf((p_pos.x - e["pos"].x) * 0.8, -400.0, 400.0)
+						_atira_inimigo(e, "osso", Vector2(vx2, -400.0), 800.0, 16.0)
+				e["pos"].y = GROUND_Y
+			"escorpiao_ouro":
+				if estado == "enterrado":
+					e["pos"].x = move_toward(e["pos"].x, p_pos.x, 150.0 * sp * delta)
+					if e["estado_t"] <= 0.0:
+						e["estado"] = "preparo"
+						e["estado_t"] = 0.42
+						_burst(e["pos"], Color(0.85, 0.68, 0.35), 14, 200.0)
+				elif estado == "preparo":
+					if e["estado_t"] <= 0.0:
+						e["estado"] = "ferroada"
+						e["estado_t"] = 0.4
+						e["kb"] = Vector2(dir_sign * 460.0, -220.0)
+				elif estado == "ferroada":
+					if e["estado_t"] <= 0.0:
+						e["estado"] = "patrulha"
+						e["cd"] = randf_range(1.6, 2.4)
+				elif dist < 620.0:
+					e["pos"].x += dir_sign * 118.0 * sp * delta
+					if dist > 300.0 and e["cd"] <= 0.0:
+						e["estado"] = "enterrado"
+						e["estado_t"] = 1.5
+				e["pos"].y = GROUND_Y
+			"yeti":
+				if dist < 720.0:
+					if dist > 340.0:
+						e["pos"].x += dir_sign * 68.0 * sp * delta
+					if e["cd"] <= 0.0 and dist < 680.0:
+						e["cd"] = randf_range(2.2, 3.2)
+						var vx3 := clampf((p_pos.x - e["pos"].x) * 0.82, -420.0, 420.0)
+						_atira_inimigo(e, "neve", Vector2(vx3, -460.0), 840.0, 19.0)
+				e["pos"].y = GROUND_Y
+			"cultista":
+				if estado == "canalizando":
+					if e["estado_t"] <= 0.0:
+						e["estado"] = "patrulha"
+						e["cd"] = randf_range(2.6, 3.6)
+						if int(e.get("invocacoes", 0)) < 3 and enemies.size() < 18:
+							e["invocacoes"] = int(e.get("invocacoes", 0)) + 1
+							var tipo_i: String = ["spider", "bat", "ghost"][randi() % 3]
+							_spawn(tipo_i, clampf(e["pos"].x + dir_sign * 190.0,
+								80.0, world_w - 80.0), _y_do_tipo(tipo_i))
+							_burst(enemies[enemies.size() - 1]["pos"] + Vector2(0, -40),
+								Color(0.75, 0.55, 1), 18, 260.0)
+				elif dist < 760.0:
+					if dist < 340.0:
+						e["pos"].x -= dir_sign * 105.0 * sp * delta
+					elif dist > 520.0:
+						e["pos"].x += dir_sign * 115.0 * sp * delta
+					if e["cd"] <= 0.0 and dist < 700.0:
+						e["estado"] = "canalizando"
+						e["estado_t"] = 1.15
+				e["pos"].y = GROUND_Y
+			"golem_lava":
+				if dist < 640.0:
+					e["pos"].x += dir_sign * 58.0 * sp * delta
+					if int(e["t"] * 2.2) != int((e["t"] - delta) * 2.2):
+						rastros_lava.append({"pos": Vector2(e["pos"].x, GROUND_Y), "t": 3.2})
+				e["pos"].y = GROUND_Y
+			"cao_tres_cabecas":
+				# tres cabecas em ciclo: morde/investe, cospe fogo, uiva
+				if estado == "preparo":
+					if e["estado_t"] <= 0.0:
+						var cab := int(e.get("cabeca", 0)) % 3
+						e["cabeca"] = cab + 1
+						e["estado"] = "patrulha"
+						e["cd"] = randf_range(1.5, 2.3)
+						match cab:
+							0:
+								e["kb"] = Vector2(dir_sign * 560.0, -200.0)
+								som.tocar("chefao", 1.4, -8.0)
+							1:
+								for k in 3:
+									var d_f: Vector2 = (p_pos + Vector2(0, -60) \
+										- (e["pos"] + Vector2(0, -70))).normalized()
+									_atira_inimigo(e, "fogo_cao",
+										d_f.rotated((k - 1) * 0.16) * 470.0, 260.0, 18.0)
+								som.tocar("fogo", 0.9, -6.0)
+							2:
+								_popup(e["pos"] + Vector2(0, -180), "AUUU!",
+									Color(0.85, 0.65, 1), 34)
+								_som_extra("uivo")
+								if enemies.size() < 18:
+									_spawn("lobo_musgo", clampf(e["pos"].x - dir_sign * 260.0,
+										80.0, world_w - 80.0), GROUND_Y)
+				elif dist < 720.0:
+					e["pos"].x += dir_sign * 128.0 * sp * delta
+					if dist < 560.0 and e["cd"] <= 0.0:
+						e["estado"] = "preparo"
+						e["estado_t"] = 0.5
+				e["pos"].y = GROUND_Y
+			"basilisco":
+				# olhar petrificante telegrafado: vire de costas ou agache
+				if estado == "preparo":
+					e["olhar_t"] = float(e.get("olhar_t", 0.0)) + delta
+					if e["estado_t"] <= 0.0:
+						e["estado"] = "patrulha"
+						e["cd"] = randf_range(2.4, 3.4)
+						var olhando: bool = p_facing == (1 if e["pos"].x > p_pos.x else -1)
+						if dist < 560.0 and olhando and not p_crouch and flying <= 0.0:
+							petrificado_t = 1.4
+							_popup(p_pos + Vector2(0, -170), "PETRIFICADO!",
+								Color(0.85, 0.90, 1), 32)
+							som.tocar("telegrafo", 0.6, -4.0)
+				elif estado == "bote":
+					if e["estado_t"] <= 0.0:
+						e["estado"] = "patrulha"
+						e["cd"] = randf_range(1.6, 2.4)
+				elif dist < 760.0:
+					if dist > 380.0:
+						e["pos"].x += dir_sign * 96.0 * sp * delta
+					if e["cd"] <= 0.0 and dist < 620.0:
+						if dist < 300.0:
+							e["estado"] = "bote"
+							e["estado_t"] = 0.42
+							e["kb"] = Vector2(dir_sign * 520.0, -240.0)
+						elif int(e["t"]) % 2 == 0:
+							e["estado"] = "preparo"
+							e["estado_t"] = 0.85
+							e["olhar_t"] = 0.0
+							som.tocar("telegrafo", 0.9, -8.0)
+						else:
+							e["cd"] = randf_range(2.0, 2.8)
+							var vx4 := clampf((p_pos.x - e["pos"].x) * 0.85, -440.0, 440.0)
+							_atira_inimigo(e, "veneno", Vector2(vx4, -420.0), 820.0, 18.0)
+				e["pos"].y = GROUND_Y
+			"dragao":
+				# voo com rasante, baforada telegrafada, pouso que treme
+				if estado == "rasante":
+					e["pos"] += Vector2(dir_sign * 520.0, 120.0) * sp * delta
+					if e["estado_t"] <= 0.0:
+						e["estado"] = "volta"
+						e["estado_t"] = 1.0
+				elif estado == "volta":
+					e["pos"].y = move_toward(e["pos"].y, float(e["base_y"]), 240.0 * delta)
+					e["pos"].x += dir_sign * 150.0 * sp * delta
+					if e["estado_t"] <= 0.0:
+						e["estado"] = "patrulha"
+						e["cd"] = randf_range(1.6, 2.6)
+				elif estado == "preparo":
+					if e["estado_t"] <= 0.0:
+						e["estado"] = "patrulha"
+						e["cd"] = randf_range(2.2, 3.2)
+						for k in 5:
+							var d_b: Vector2 = (p_pos + Vector2((k - 2) * 70.0, -30) \
+								- (e["pos"] + Vector2(0, -60))).normalized()
+							_atira_inimigo(e, "fogo_cao", d_b * 500.0, 180.0, 19.0)
+						rastros_lava.append({"pos": Vector2(p_pos.x, GROUND_Y), "t": 2.6})
+						som.tocar("fogo", 0.7, -4.0)
+						_shake(4.0, 0.25)
+				elif dist < 820.0:
+					e["pos"].x += dir_sign * 140.0 * sp * delta
+					e["pos"].y = float(e["base_y"]) + sin(e["t"] * 2.6) * 42.0
+					if e["cd"] <= 0.0 and dist < 640.0:
+						if dist > 380.0:
+							e["estado"] = "rasante"
+							e["estado_t"] = 0.7
+						else:
+							e["estado"] = "preparo"
+							e["estado_t"] = 0.65
+							som.tocar("telegrafo", 0.8, -8.0)
+			"bruxa_voadora":
+				# voa em onda por cima, mergulha, cospe pocao roxa
+				if estado == "mergulho":
+					var alvo_b := p_pos + Vector2(0, -70)
+					e["pos"] += (alvo_b - (e["pos"] + Vector2(0, -40))).normalized() \
+						* 440.0 * sp * delta
+					if e["estado_t"] <= 0.0:
+						e["estado"] = "volta"
+						e["estado_t"] = 0.9
+				elif estado == "volta":
+					e["pos"].y = move_toward(e["pos"].y, float(e["base_y"]), 280.0 * delta)
+					e["pos"].x += dir_sign * 130.0 * sp * delta
+					if e["estado_t"] <= 0.0:
+						e["estado"] = "patrulha"
+						e["cd"] = randf_range(1.2, 2.0)
+				elif dist < 780.0:
+					var fuga := -1.0 if e["flee"] > 0.0 else 1.0
+					e["pos"].x += dir_sign * fuga * 175.0 * sp * delta
+					e["pos"].y = float(e["base_y"]) + sin(e["t"] * 3.8) * 48.0
+					if e["cd"] <= 0.0 and dist < 620.0 and e["flee"] <= 0.0:
+						if dist < 360.0:
+							e["estado"] = "mergulho"
+							e["estado_t"] = 0.6
+							_som_extra("risada", 1.1)
+						else:
+							e["cd"] = randf_range(1.9, 2.7)
+							var vx5 := clampf((p_pos.x - e["pos"].x) * 0.82, -420.0, 420.0)
+							_atira_inimigo(e, "pocao", Vector2(vx5, -380.0), 800.0, 17.0)
 		var kb: Vector2 = e.get("kb", Vector2.ZERO)
 		if kb.length() > 4.0:
 			e["pos"] += kb * delta
@@ -2329,8 +3615,20 @@ func _update_enemies(delta: float) -> void:
 			if e["tipo"] in ["spider", "knight"] and str(e.get("estado", "")) != "salto":
 				e["pos"].y = min(e["pos"].y, GROUND_Y)
 		e["pos"].x = clamp(e["pos"].x, 60.0, world_w - 60.0)
-		if (e["pos"] + Vector2(0, -34)).distance_to(p_pos + Vector2(0, -50)) < 58.0:
-			_hurt(14.0)
+		var dados_c: Dictionary = CRIATURAS.get(str(e["tipo"]), {})
+		var raio_c: float = float(dados_c.get("raio", 46.0)) * float(e.get("escala", 1.0)) + 14.0
+		if str(e.get("estado", "")) == "giro":
+			raio_c += 34.0
+		if str(e.get("estado", "")) not in ["enterrado", "montando"] \
+				and (e["pos"] + Vector2(0, -40)).distance_to(p_pos + Vector2(0, -50)) < raio_c:
+			_hurt(float(e.get("dano_contato", 16.0)))
+	for i in range(rastros_lava.size() - 1, -1, -1):
+		rastros_lava[i]["t"] -= delta
+		if float(rastros_lava[i]["t"]) <= 0.0:
+			rastros_lava.remove_at(i)
+		elif p_ground and flying <= 0.0 \
+				and absf(p_pos.x - float(rastros_lava[i]["pos"].x)) < 46.0:
+			_hurt(14.0 * _dif("dano_inimigo"))
 
 func _update_shots(delta: float) -> void:
 	for i in range(shots.size() - 1, -1, -1):
@@ -2347,16 +3645,17 @@ func _update_shots(delta: float) -> void:
 				s["vel"].x *= 0.65
 				_burst(s["pos"], Color(0.9, 0.8, 0.6), 5, 130.0)
 			else:
-				_explode(s["pos"], s["dano"], 130.0)
+				_explode(s["pos"], s["dano"], 130.0, "granada")
 				dead = true
 		elif s["tipo"] == "granada" and dead:
-			_explode(s["pos"], s["dano"], 130.0)
+			_explode(s["pos"], s["dano"], 130.0, "granada")
 		if not dead:
 			for e in enemies:
 				if e.get("morto", false):
 					continue
 				var c: Vector2 = e["pos"] + Vector2(0, -38)
-				var radius: float = 52.0 if e["tipo"] == "knight" else 44.0
+				var radius: float = float(CRIATURAS.get(str(e["tipo"]), {}).get("raio", 44.0)) \
+					* float(e.get("escala", 1.0)) + 8.0
 				if s["pos"].distance_to(c) < radius:
 					# escudo do cavaleiro barra tiro vindo da frente: BLOQUEIO!
 					if e["tipo"] == "knight" and s["vel"].x * e["dir"] < 0.0 and abs(s["vel"].y) < 420.0:
@@ -2369,7 +3668,7 @@ func _update_shots(delta: float) -> void:
 						if s["tipo"] == "explosao":
 							_explode(s["pos"], s["dano"], 110.0)
 						else:
-							_damage_enemy(e, s["dano"], s["vel"].normalized())
+							_damage_enemy(e, s["dano"], s["vel"].normalized(), str(s["tipo"]))
 					dead = s["tipo"] != "raio"
 					break
 			if not dead and boss_active:
@@ -2402,12 +3701,13 @@ func _update_shots(delta: float) -> void:
 		else:
 			acertou = s["pos"].distance_to(p_pos + Vector2(0, -55)) < 42.0
 		if acertou:
-			_hurt(16.0)
+			_hurt(float(s.get("dano", 16.0 * _dif("dano_inimigo"))))
 			enemy_shots.remove_at(i)
 		elif s["t"] <= 0.0 or s["pos"].y > GROUND_Y + 20.0:
 			enemy_shots.remove_at(i)
 
-func _explode(pos: Vector2, dano: float, radius: float) -> void:
+func _explode(pos: Vector2, dano: float, radius: float,
+		fonte: String = "explosao") -> void:
 	som.tocar("explosao", 1.0, -2.0)
 	_shake(6.0, 0.3)
 	_hitstop(45)
@@ -2415,7 +3715,7 @@ func _explode(pos: Vector2, dano: float, radius: float) -> void:
 	_burst(pos, Color(1, 0.85, 0.4), 18, 300.0)
 	for e in enemies:
 		if (e["pos"] + Vector2(0, -34)).distance_to(pos) < radius:
-			_damage_enemy(e, dano, (e["pos"] - pos).normalized())
+			_damage_enemy(e, dano, (e["pos"] - pos).normalized(), fonte)
 	if boss_active and (boss["pos"] + Vector2(0, -70)).distance_to(pos) < radius + 60.0:
 		_damage_boss(dano)
 
@@ -2448,9 +3748,11 @@ func _update_boss(delta: float) -> void:
 	match boss["fase"]:
 		"persegue":
 			if boss["ground"]:
-				boss["pos"].x += boss["dir"] * (118.0 if enfurecido else 78.0) * delta
+				boss["pos"].x += boss["dir"] * (150.0 if enfurecido else 104.0) \
+					* (1.12 if modo_eclipse else 1.0) / _dif("ritmo_chefe") * delta
 				boss["t"] += delta
-				if boss["t"] > (1.7 if enfurecido else 2.6):
+				if boss["t"] > (1.35 if enfurecido else 2.0) * _dif("ritmo_chefe") \
+						* (0.82 if modo_eclipse else 1.0):
 					boss["t"] = 0.0
 					# padrao proprio do chefe: ciclo fixo de movimentos,
 					# sempre com telegrafo antes (furia acelera, nao troca)
@@ -2462,7 +3764,7 @@ func _update_boss(delta: float) -> void:
 					boss["ataque"] = atk
 					boss["fase"] = "telegrafo"
 					boss["estado_t"] = 0.0
-					boss["tele_t"] = 0.75 if enfurecido else 0.95
+					boss["tele_t"] = (0.68 if enfurecido else 0.88) * _dif("telegrafo")
 					boss["tele_total"] = boss["tele_t"]
 					boss["alvo_x"] = p_pos.x
 					if atk == "chuva":
@@ -2487,12 +3789,27 @@ func _update_boss(delta: float) -> void:
 		"recuperacao":
 			boss["t"] -= delta
 			if boss["t"] <= 0.0:
-				boss["fase"] = "persegue"
-				boss["t"] = 0.0
+				# cadeia: em furia/marco ele emenda outro ataque as vezes
+				var quer_cadeia: bool = (enfurecido or bool(fase_atual()["marco"])) \
+					and int(boss.get("cadeia", 0)) < 1 and randf() < 0.55
+				if quer_cadeia:
+					boss["cadeia"] = int(boss.get("cadeia", 0)) + 1
+					var padrao_c: Array = boss.get("padrao", ["salto"])
+					boss["ataque"] = str(padrao_c[int(boss["padrao_i"]) % padrao_c.size()])
+					boss["padrao_i"] = int(boss["padrao_i"]) + 1
+					boss["fase"] = "telegrafo"
+					boss["tele_t"] = 0.62 * _dif("telegrafo")
+					boss["tele_total"] = boss["tele_t"]
+					boss["alvo_x"] = p_pos.x
+					som.tocar("telegrafo", 1.2)
+				else:
+					boss["cadeia"] = 0
+					boss["fase"] = "persegue"
+					boss["t"] = 0.0
 				boss["estado_t"] = 0.0
 	boss["pos"].x = clamp(boss["pos"].x, arena_x - 80.0, world_w - 120.0)
 	if (boss["pos"] + Vector2(0, -60)).distance_to(p_pos + Vector2(0, -50)) < 105.0:
-		_hurt(20.0)
+		_hurt(24.0 * _dif("dano_inimigo") * (1.25 if modo_eclipse else 1.0))
 
 func _boss_air(delta: float) -> void:
 	boss["vel"].y += GRAVITY * delta
@@ -2504,12 +3821,12 @@ func _boss_air(delta: float) -> void:
 		_shake(7.0, 0.3)
 		_burst(boss["pos"], Color(0.7, 0.6, 0.9), 26, 340.0)
 		if abs(p_pos.x - boss["pos"].x) < 160.0 and p_ground:
-			_hurt(20.0)
+			_hurt(24.0 * _dif("dano_inimigo") * (1.25 if modo_eclipse else 1.0))
 
 func _boss_recuperacao() -> void:
 	boss["fase"] = "recuperacao"
 	boss["estado_t"] = 0.0
-	boss["t"] = 0.9
+	boss["t"] = 0.72 # janela ABERTO um pouco menor: punir exige rapidez
 	_popup(boss["pos"] + Vector2(0, -235), "ABERTO!", COR_OURO, 38)
 	_som_extra("aberto")
 
@@ -2531,7 +3848,7 @@ func _boss_attack() -> void:
 			for k in range(-(n / 2), n / 2 + 1):
 				var d: Vector2 = (p_pos + Vector2(0, -60) - (boss["pos"] + Vector2(0, -90))).normalized()
 				enemy_shots.append({"pos": boss["pos"] + Vector2(boss["dir"] * 70, -90),
-					"vel": d.rotated(k * 0.2) * 450.0, "t": 3.0, "grav": 500.0, "tipo": "cuspe"})
+					"vel": d.rotated(k * 0.2) * 500.0, "t": 3.0, "grav": 500.0, "tipo": "cuspe", "dano": 19.0 * _dif("dano_inimigo")})
 			som.tocar("fogo", 0.8)
 			_boss_recuperacao()
 		"rajada":
@@ -2539,7 +3856,7 @@ func _boss_attack() -> void:
 			for k in n2:
 				var d2: Vector2 = (p_pos + Vector2(0, -60) - (boss["pos"] + Vector2(0, -90))).normalized()
 				enemy_shots.append({"pos": boss["pos"] + Vector2(boss["dir"] * (70 + k * 46), -90),
-					"vel": d2 * (560.0 + k * 60.0), "t": 2.6, "grav": 60.0, "tipo": "cuspe"})
+					"vel": d2 * (600.0 + k * 60.0), "t": 2.6, "grav": 60.0, "tipo": "cuspe", "dano": 18.0 * _dif("dano_inimigo")})
 			som.tocar("raio", 0.7)
 			_boss_recuperacao()
 		"teleporte":
@@ -2558,7 +3875,7 @@ func _boss_attack() -> void:
 			for k in n3:
 				var dir_o: int = boss["dir"] if k == 0 else -boss["dir"]
 				enemy_shots.append({"pos": Vector2(boss["pos"].x + dir_o * 90.0, GROUND_Y - 20),
-					"vel": Vector2(dir_o * 380.0, 0), "t": 2.4, "grav": 0.0, "tipo": "onda"})
+					"vel": Vector2(dir_o * 420.0, 0), "t": 2.4, "grav": 0.0, "tipo": "onda", "dano": 20.0 * _dif("dano_inimigo")})
 			som.tocar("explosao", 0.9, -3.0)
 			_som_extra("onda")
 			_shake(5.0, 0.25)
@@ -2567,12 +3884,25 @@ func _boss_attack() -> void:
 			for cx in boss.get("chuva_xs", []):
 				enemy_shots.append({"pos": Vector2(float(cx), 40.0),
 					"vel": Vector2(randf_range(-30.0, 30.0), 260.0), "t": 2.2,
-					"grav": 620.0, "tipo": "chuva"})
+					"grav": 620.0, "tipo": "chuva", "dano": 18.0 * _dif("dano_inimigo")})
 			som.tocar("fogo", 0.6)
+			_boss_recuperacao()
+		"baforada":
+			# baforada do dragao: cone de fogo + chao pegando fogo
+			for k in 6:
+				var d_bf: Vector2 = (p_pos + Vector2((k - 2) * 80.0, -20) \
+					- (boss["pos"] + Vector2(boss["dir"] * 90, -100))).normalized()
+				enemy_shots.append({"pos": boss["pos"] + Vector2(boss["dir"] * 90, -100),
+					"vel": d_bf * 540.0, "t": 2.4, "grav": 160.0,
+					"tipo": "fogo_cao", "dano": 21.0 * _dif("dano_inimigo")})
+			rastros_lava.append({"pos": Vector2(p_pos.x, GROUND_Y), "t": 3.0})
+			rastros_lava.append({"pos": Vector2(p_pos.x + 110.0, GROUND_Y), "t": 3.0})
+			_som_extra("baforada")
+			_shake(6.0, 0.35)
 			_boss_recuperacao()
 		"reforcos":
 			boss["reforcos_usados"] = int(boss["reforcos_usados"]) + 1
-			var quantos := 2 if enfurecido else 1
+			var quantos := 3 if enfurecido else 2
 			var mix_r: Array = fase_atual()["inimigos"]
 			for k in quantos:
 				var tipo_r: String = mix_r[k % mix_r.size()]
@@ -2587,21 +3917,43 @@ func _update_pickups() -> void:
 		var pk: Dictionary = pickups[i]
 		if pk["pos"].distance_to(p_pos + Vector2(0, -55)) < 62.0:
 			match pk["tipo"]:
-				"vida":
+				"vida", "pocao":
 					curou_na_fase = true
-					p_hp = minf(p_hp_max, p_hp + 45.0)
+					var cura_item: float = CURA_ITEM * _dif("cura")
+					p_hp = minf(p_hp_max, p_hp + cura_item)
 					_som_extra("cura")
-					_popup(p_pos + Vector2(0, -140), "+VIDA", Color(0.5, 1, 0.6), 28)
+					_popup(p_pos + Vector2(0, -140),
+						"POÇÃO! +" + str(int(cura_item)) if pk["tipo"] == "pocao" else "+VIDA",
+						Color(0.5, 1, 0.6), 28)
 				"municao":
 					for j in ammo.size():
 						if ammo[j] >= 0 and _power_unlocked(j):
-							ammo[j] += 15
+							ammo[j] += 8
 					som.tocar("coleta", 0.9)
 					_popup(p_pos + Vector2(0, -140), "+MUNIÇÃO", Color(1, 0.9, 0.4), 28)
-				"vassoura":
-					flying = 14.0
-					som.tocar("vassoura")
-					_popup(p_pos + Vector2(0, -150), "VASSOURA VOADORA!", Color(1, 0.85, 0.3), 34)
+				"energia":
+					special_meter = minf(100.0, special_meter + 25.0)
+					som.tocar("cristal_grande", 1.2, -6.0)
+					_popup(p_pos + Vector2(0, -140), "ENERGIA NOVA!",
+						Color(1, 0.85, 0.3), 28)
+				"escudo":
+					escudo_t = 9.0
+					_som_extra("escudo")
+					_popup(p_pos + Vector2(0, -140), "ESCUDO!",
+						Color(0.55, 0.9, 1), 30)
+				"vassoura", "moto":
+					veiculo = str(pk["tipo"])
+					flying = VOO_DURACAO + (2.0 if veiculo == "moto" else 0.0)
+					_som_extra("motor") if veiculo == "moto" else som.tocar("vassoura")
+					if veiculo == "moto":
+						# item no sidecar: pocao coletada ao pegar a moto
+						curou_na_fase = true
+						p_hp = minf(p_hp_max, p_hp + 20.0 * _dif("cura"))
+						_popup(p_pos + Vector2(0, -185), "POÇÃO!",
+							Color(0.5, 1, 0.6), 26)
+					_popup(p_pos + Vector2(0, -150),
+						"MOTO VOADORA!" if veiculo == "moto" else "VASSOURA VOADORA!",
+						Color(1, 0.85, 0.3), 34)
 					_show_msg("Voando! " + ("Joystick sobe e desce, mire e atire" if touch_mode
 						else "W/S sobe e desce, mouse mira e atira"))
 			_burst(pk["pos"], Color(1, 0.9, 0.5), 14, 220.0)
@@ -2615,8 +3967,8 @@ func _update_pickups() -> void:
 			crystals_got += 1
 			total_crystals += 1
 			crystal_pulse = 1.0
-			special_meter = min(100.0, special_meter + (14.0 if c["grande"] else 4.0))
-			var pontos := int(round((150.0 if c["grande"] else 25.0) * _combo_mult()))
+			special_meter = min(100.0, special_meter + (10.0 if c["grande"] else 2.5))
+			var pontos := int(round((150.0 if c["grande"] else 25.0) * _combo_mult() * _recompensa_mult()))
 			score += pontos
 			_add_combo(1)
 			if c["grande"]:
@@ -2630,6 +3982,22 @@ func _update_pickups() -> void:
 				_popup(c["pos"] + Vector2(0, -36), "+" + str(pontos), Color(0.65, 0.95, 1), 20)
 				_burst(c["pos"], Color(0.65, 0.95, 1), 10, 200.0)
 			crystals.remove_at(i)
+	# trecho de voo: aneis dao pontos/NOVA, obstaculos machucam
+	if flying > 0.0:
+		for anel in aneis_voo:
+			if not bool(anel.get("pego", false)) \
+					and (p_pos + Vector2(0, -55)).distance_to(anel["pos"]) < 62.0:
+				anel["pego"] = true
+				var pts_anel := int(round(150.0 * _recompensa_mult()))
+				score += pts_anel
+				special_meter = minf(100.0, special_meter + 8.0)
+				_popup(anel["pos"] + Vector2(0, -70), "+" + str(pts_anel),
+					Color(1, 0.9, 0.4), 26)
+				som.tocar("cristal_grande", 1.3, -8.0)
+				_burst(anel["pos"], Color(1, 0.85, 0.3), 18, 280.0)
+		for obs in obstaculos_voo:
+			if (p_pos + Vector2(0, -55)).distance_to(obs["pos"]) < 48.0:
+				_hurt(15.0 * _dif("dano_inimigo"))
 
 # ---------------- desenho ----------------
 
@@ -2640,6 +4008,16 @@ func _draw() -> void:
 		draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
 	if state in ["play", "pause", "win", "over", "upgrade"]:
 		_draw_relampago()
+	if state == "dificuldade":
+		_draw_dificuldade()
+		_draw_portrait_hint()
+		_draw_fade()
+		return
+	if state == "idioma":
+		_draw_idioma()
+		_draw_portrait_hint()
+		_draw_fade()
+		return
 	if state == "title":
 		_draw_title()
 		_draw_mute_btn()
@@ -2689,6 +4067,70 @@ func _draw() -> void:
 	_draw_portrait_hint()
 	_draw_fade()
 
+func _draw_dificuldade() -> void:
+	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.02, 0.02, 0.07, 0.55))
+	_center_text("ESCOLHA A DIFICULDADE", 44, Color(1, 0.88, 0.45), -252)
+	_center_text("Pode trocar depois nas opções, sem perder o progresso.",
+		22, COR_TEXTO, -208)
+	var cores := [Color(0.45, 0.95, 0.55), Color(1, 0.85, 0.3), Color(1, 0.45, 0.4)]
+	var detalhes := [
+		"Vida 120 · bichos 72% HP\nDano recebido 65% · mais cura\nPontos x0,8",
+		"Vida 100 · bichos 100% HP\nDano recebido 100%\nPontos x1,0",
+		"Vida 100 · bichos 135% HP\nDano recebido 135% · pouca cura\nPontos x1,6"]
+	for i in 3:
+		var r := _dificuldade_card_rect(i)
+		var foco: bool = dificuldade_foco == i
+		_draw_panel(r, Color(0.10, 0.09, 0.20, 0.96) if foco
+			else Color(0.05, 0.05, 0.12, 0.92), cores[i])
+		if foco:
+			draw_rect(r.grow(4), Color(cores[i], 0.55), false, 4.0)
+		var nome: String = ["FÁCIL", "MÉDIO", "DIFÍCIL"][i]
+		_texto(nome, r.position + Vector2((r.size.x - _largura(nome, 40)) / 2.0, 58),
+			40, cores[i])
+		var desc: String = DIFICULDADES[i]["desc"]
+		_texto(desc, r.position + Vector2((r.size.x - _largura(desc, 19)) / 2.0, 96),
+			19, COR_TEXTO)
+		var linhas: PackedStringArray = detalhes[i].split("\n")
+		for j in linhas.size():
+			_texto(linhas[j], r.position + Vector2(
+				(r.size.x - _largura(linhas[j], 19)) / 2.0, 142 + j * 30),
+				19, Color(0.82, 0.86, 1))
+		if _dificuldade() == i and bool(opcoes.get("dificuldade_escolhida", false)):
+			_texto("ATUAL", r.position + Vector2(
+				(r.size.x - _largura("ATUAL", 20)) / 2.0, 238), 20, cores[i])
+	_center_text("Setas + Enter, clique ou toque", 20,
+		Color(0.75, 0.8, 0.95), 252)
+
+func _draw_idioma() -> void:
+	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.02, 0.02, 0.07, 0.55))
+	_center_text("IDIOMA / LANGUAGE", 44, Color(1, 0.88, 0.45), -252)
+	_center_text("A escolha é aplicada na hora e fica salva.",
+		22, COR_TEXTO, -208)
+	var amostras := ["JOGAR · CRIAR PERSONAGEM", "PLAY · CREATE CHARACTER",
+		"JUGAR · CREAR PERSONAJE"]
+	for i in 3:
+		var r := _idioma_card_rect(i)
+		var foco: bool = idioma_foco == i
+		_draw_panel(r, Color(0.10, 0.09, 0.20, 0.96) if foco
+			else Color(0.05, 0.05, 0.12, 0.92), COR_OURO)
+		if foco:
+			draw_rect(r.grow(4), Color(1, 0.85, 0.3, 0.55), false, 4.0)
+		var nome: String = I18n.IDIOMAS[i]
+		_texto(nome, r.position + Vector2((r.size.x - _largura(nome, 34)) / 2.0, 84),
+			34, Color(1, 0.88, 0.45))
+		# amostra sem passar por _tr (mostra o idioma do cartao)
+		var fonte: Font = font
+		var w_a: float = fonte.get_string_size(amostras[i],
+			HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
+		draw_string(fonte, r.position + Vector2((r.size.x - w_a) / 2.0, 140),
+			amostras[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 20, COR_TEXTO)
+		if _idioma() == i:
+			_texto("ATUAL", r.position + Vector2(
+				(r.size.x - _largura("ATUAL", 20)) / 2.0, 210), 20,
+				Color(0.5, 1, 0.65))
+	_center_text("Setas + Enter, clique ou toque", 20,
+		Color(0.75, 0.8, 0.95), 252)
+
 func _draw_fade() -> void:
 	if fade_t > 0.0 and not bool(_op("reduzir_flash")):
 		draw_rect(Rect2(0, 0, VIEW_W, VIEW_H),
@@ -2712,16 +4154,18 @@ func _draw_vinheta() -> void:
 
 func _draw_banner() -> void:
 	var a: float = clampf(minf(banner_t, 2.4 - banner_t + 0.25) / 0.25, 0.0, 1.0)
-	var w: float = maxf(font.get_string_size(banner_titulo, HORIZONTAL_ALIGNMENT_LEFT, -1, 42).x,
-		font.get_string_size(banner_sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x) + 90.0
+	var bt := _tr(banner_titulo)
+	var bs := _tr(banner_sub)
+	var w: float = maxf(font.get_string_size(bt, HORIZONTAL_ALIGNMENT_LEFT, -1, 42).x,
+		font.get_string_size(bs, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x) + 90.0
 	var r := Rect2((VIEW_W - w) / 2.0, 118, w, 92)
 	_draw_panel(r, Color(COR_PAINEL.r, COR_PAINEL.g, COR_PAINEL.b, 0.82 * a))
-	var tw: float = font.get_string_size(banner_titulo, HORIZONTAL_ALIGNMENT_LEFT, -1, 42).x
-	draw_string(font, Vector2((VIEW_W - tw) / 2.0, 162), banner_titulo,
+	var tw: float = font.get_string_size(bt, HORIZONTAL_ALIGNMENT_LEFT, -1, 42).x
+	draw_string(font, Vector2((VIEW_W - tw) / 2.0, 162), bt,
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 42, Color(1, 0.9, 0.55, a))
 	if banner_sub != "":
-		var sw: float = font.get_string_size(banner_sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
-		draw_string(font, Vector2((VIEW_W - sw) / 2.0, 194), banner_sub,
+		var sw: float = font.get_string_size(bs, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
+		draw_string(font, Vector2((VIEW_W - sw) / 2.0, 194), bs,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(0.9, 0.92, 1, a))
 
 
@@ -2730,6 +4174,7 @@ func _tam(size: int) -> int:
 
 func _texto(t: String, pos: Vector2, size: int, color: Color) -> void:
 	# contorno forte: texto sempre legivel sobre qualquer cenario
+	t = _tr(t)
 	var tam := _tam(size)
 	# contorno nativo: 2 desenhos em vez de 6 copias do texto por frame
 	draw_string_outline(font, pos, t, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, 6,
@@ -2737,7 +4182,8 @@ func _texto(t: String, pos: Vector2, size: int, color: Color) -> void:
 	draw_string(font, pos, t, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, color)
 
 func _largura(t: String, size: int) -> float:
-	var chave := t + "|" + str(size)
+	t = _tr(t)
+	var chave := t + "|" + str(size) + "|" + str(_idioma())
 	var v: Variant = _largura_cache.get(chave)
 	if v != null:
 		return float(v)
@@ -2978,6 +4424,9 @@ func _draw_select() -> void:
 		else:
 			for st in 3:
 				_draw_star(r.position + Vector2(56 + st * 30, 22), 12.0, st < int(stars[idx]))
+			if int(stars[idx]) > 0:
+				_texto(["F", "M", "D"][clampi(int(estrelas_dificuldade[idx]), 0, 2)],
+					r.position + Vector2(r.size.x - 30, 58), 17, COR_OURO)
 			if segredos[idx]:
 				var sp := r.position + Vector2(r.size.x - 22, 58)
 				draw_colored_polygon(PackedVector2Array([sp + Vector2(0, -11),
@@ -3445,47 +4894,33 @@ func _draw_criar() -> void:
 	# vassoura nova flutuando ao lado do pedestal
 	_draw_vassoura(Vector2(368, 148 + sin(time * 2.1) * 5.0), 0.46, false,
 		sin(time * 1.8) * 0.06, 0.8)
-	# capa procedural atras (cor escolhida)
-	var capa_cor := _cor_pers("capa")
-	var capa_base := centro_p + Vector2(-30, -214)
-	var capa_pts := PackedVector2Array()
-	for k in 6:
-		var t_c := float(k) / 5.0
-		capa_pts.append(capa_base + Vector2(
-			-(20.0 + t_c * 88.0),
-			t_c * 172.0 + sin(time * 5.0 - t_c * 4.0) * (5.0 + t_c * 12.0)))
-	for k in range(5, -1, -1):
-		var t_c2 := float(k) / 5.0
-		capa_pts.append(capa_base + Vector2(
-			-(4.0 + t_c2 * 58.0),
-			t_c2 * 166.0 + 20.0 + sin(time * 5.0 - t_c2 * 4.0 + 0.8) * 9.0))
-	draw_colored_polygon(capa_pts, Color(capa_cor.r, capa_cor.g, capa_cor.b, 0.96))
 	# mago grande respirando e ciclando poses (sprite recolorido)
 	var respira_p: float = 1.0 + sin(time * 2.2) * 0.014
 	var pes_p := centro_p + Vector2(0, sin(time * 2.2) * 2.0)
 	var frames_p := ["mage_idle", "mage_run1", "mage_run2", "mage_jump",
 		"mage_shoot"]
 	var frame_p: String = frames_p[int(time * 1.3) % frames_p.size()]
+	var larg_p: float = _largura_mago(270.0)
 	draw_texture_rect(tex[frame_p],
-		Rect2(pes_p.x - 110, pes_p.y - 270 * respira_p, 220, 270 * respira_p),
-		false)
+		Rect2(pes_p.x - larg_p / 2.0, pes_p.y - 270 * respira_p,
+			larg_p, 270 * respira_p), false)
 	# previa honesta: o mesmo mago no tamanho real da fase
 	var mini_pes := Vector2(128, 512)
 	draw_rect(Rect2(58, 348, 140, 176), Color(0.03, 0.03, 0.10, 0.55))
 	draw_rect(Rect2(58, 348, 140, 176), Color(0.55, 0.50, 0.75), false, 1.5)
+	var larg_mini: float = _largura_mago(154.0)
 	draw_texture_rect(tex[frame_p],
-		Rect2(mini_pes.x - 63, mini_pes.y - 154, 126, 154), false)
-	_draw_acessorio_mago(mini_pes, 1.0, 1)
+		Rect2(mini_pes.x - larg_mini / 2.0, mini_pes.y - 154, larg_mini, 154),
+		false)
 	_texto("na fase", Vector2(128 - _largura("na fase", 15) / 2.0, 518), 15,
 		COR_TEXTO_FRACO)
-	_draw_acessorio_mago(pes_p, 1.75 * respira_p, 1)
 	if fmod(time, 3.4) < 0.11: # piscar
 		draw_line(pes_p + Vector2(6, -220), pes_p + Vector2(26, -220),
 			Color(0.16, 0.1, 0.08), 5.0)
-	var mao_p := pes_p + Vector2(58, -154)
-	var ponta_p := mao_p + Vector2(58, -34)
-	draw_line(mao_p, ponta_p, Color(0.45, 0.30, 0.16), 9.0)
-	draw_line(mao_p, ponta_p, Color(0.65, 0.45, 0.25), 5.0)
+	var d_foto: Dictionary = ModelosFoto.DADOS[clampi(int(personagem.get("modelo", 0)), 0, 7)]
+	var gem_foto: Vector2 = d_foto["gem"]
+	var ponta_p := pes_p + Vector2((gem_foto.x - 0.5) * larg_p,
+		-(1.0 - gem_foto.y) * 270.0)
 	var gema_p := _cor_pers("gema")
 	draw_circle(ponta_p, 22.0 + pulso_p * 6.0,
 		Color(gema_p.r, gema_p.g, gema_p.b, 0.28))
@@ -3500,11 +4935,6 @@ func _draw_criar() -> void:
 	_draw_panel(placa_p)
 	_texto(nome_p, Vector2(298 - _largura(nome_p, 27) / 2.0, 511), 27,
 		Color(1.0, 0.92, 0.62))
-	var lum_capa: float = _cor_pers("capa").get_luminance()
-	var lum_chapeu: float = _cor_pers("chapeu").get_luminance()
-	if absf(lum_capa - lum_chapeu) < 0.07:
-		_texto("Dica: manto e chapéu parecidos somem um no outro.",
-			Vector2(78, 540), 15, Color(1.0, 0.82, 0.45))
 	_texto("O nome fica só neste aparelho.", Vector2(78, 562), 16,
 		COR_TEXTO_FRACO)
 	_texto("Setas mudam · Enter salva · Esc volta", Vector2(78, 586), 16,
@@ -3525,24 +4955,32 @@ func _draw_criar() -> void:
 		_texto(str(PERS_ROTULOS[linha]), r.position + Vector2(18, 26), 20,
 			COR_TEXTO)
 		if linha == "nome":
-			_button(Rect2(956, 96, 112, 46), "SORTEAR", 19)
-		elif linha == "acessorio":
-			var valor_a: String = PERS_ACESSORIOS[int(personagem["acessorio"])]
+			_button(Rect2(956, 84, 112, 42), "SORTEAR", 19)
+		elif linha in ["modelo", "roupa", "estilo_chapeu", "acessorio"]:
+			var valor_a: String
+			match linha:
+				"modelo":
+					valor_a = PERS_MODELOS[int(personagem.get("modelo", 0))]
+				"roupa":
+					valor_a = PERS_ROUPAS[int(personagem["roupa"])]
+				"estilo_chapeu":
+					valor_a = PERS_CHAPEUS[int(personagem["estilo_chapeu"])]
+				_:
+					valor_a = PERS_ACESSORIOS[int(personagem["acessorio"])]
 			_texto("<", Vector2(648, r.get_center().y + 9), 28, COR_OURO)
-			_texto(valor_a, Vector2(858 - _largura(valor_a, 23) / 2.0,
-				r.get_center().y + 8), 23, Color(1.0, 0.92, 0.62))
+			var tam_v := 20 if linha == "modelo" else 23
+			_texto(valor_a, Vector2(858 - _largura(valor_a, tam_v) / 2.0,
+				r.get_center().y + 8), tam_v, Color(1.0, 0.92, 0.62))
 			_texto(">", Vector2(1040, r.get_center().y + 9), 28, COR_OURO)
 		else:
 			var lista: Array = PERS_CORES[linha]
 			var atual := int(personagem[linha])
-			_texto(str(lista[atual][0]), r.position + Vector2(18, 47), 15,
-				Color(1.0, 0.88, 0.50))
 			for k in lista.size():
-				var centro_s := Vector2(684 + k * 48, r.get_center().y)
-				draw_circle(centro_s, 19.0, Color(0.05, 0.04, 0.10))
-				draw_circle(centro_s, 16.5, lista[k][1])
+				var centro_s := Vector2(676 + k * 44, r.get_center().y)
+				draw_circle(centro_s, 17.0, Color(0.05, 0.04, 0.10))
+				draw_circle(centro_s, 14.5, lista[k][1])
 				if k == atual:
-					draw_arc(centro_s, 22.5, 0, TAU, 24, COR_OURO, 3.5)
+					draw_arc(centro_s, 20.5, 0, TAU, 24, COR_OURO, 3.5)
 					_faisca(centro_s + Vector2(15, -15), 6.0,
 						Color(1.0, 0.92, 0.55))
 	_button(_criar_btn_rect(0), "ALEATÓRIO", 19)
@@ -3813,7 +5251,18 @@ func _draw_world() -> void:
 	for pk in pickups:
 		var bob := sin(time * 4.0) * 6.0
 		var pos: Vector2 = pk["pos"] + Vector2(0, bob)
-		if pk["tipo"] == "vassoura":
+		if pk["tipo"] == "moto":
+			var centro_m := pos - Vector2(camera_x, 10)
+			var pulso_m: float = 0.5 + 0.5 * sin(time * 4.2)
+			draw_circle(centro_m, 84.0 + pulso_m * 10.0,
+				Color(1.0, 0.82, 0.30, 0.10 + pulso_m * 0.08))
+			draw_arc(centro_m, 92.0 + pulso_m * 8.0, time * 1.6,
+				time * 1.6 + TAU * 0.72, 36, Color(1.0, 0.85, 0.40, 0.75), 3.0)
+			_draw_moto(centro_m, 0.72, false, sin(time * 2.1) * 0.05)
+			var rotulo_m := "MOTO VOADORA"
+			_texto(rotulo_m, Vector2(centro_m.x - _largura(rotulo_m, 17) / 2.0,
+				centro_m.y + 66), 17, Color(1.0, 0.88, 0.45))
+		elif pk["tipo"] == "vassoura":
 			# vassoura nova flutuando: halo pulsante, balanco e faiscas
 			var centro_v := pos - Vector2(camera_x, 6)
 			var pulso_v: float = 0.5 + 0.5 * sin(time * 4.2)
@@ -3832,24 +5281,93 @@ func _draw_world() -> void:
 			_texto(rotulo, Vector2(centro_v.x - _largura(rotulo, 17) / 2.0,
 				centro_v.y + 58), 17, Color(1.0, 0.88, 0.45))
 		else:
-			var c: Color = Color(0.45, 1, 0.55) if pk["tipo"] == "vida" else Color(1, 0.85, 0.3)
-			draw_circle(pos - Vector2(camera_x, 0), 17, c)
-			draw_circle(pos - Vector2(camera_x, 0), 12, Color(0.12, 0.1, 0.22))
-			var letter: String = "+" if pk["tipo"] == "vida" else "M"
-			draw_string(font, pos - Vector2(camera_x + 7, -8), letter,
-				HORIZONTAL_ALIGNMENT_LEFT, -1, 24, c)
+			var centro_i: Vector2 = pos - Vector2(camera_x, 0)
+			match pk["tipo"]:
+				"pocao": # frasco de pocao de vida
+					draw_circle(centro_i, 20, Color(0.5, 1, 0.6, 0.25))
+					draw_circle(centro_i + Vector2(0, 4), 14, Color(0.25, 0.85, 0.4))
+					draw_rect(Rect2(centro_i + Vector2(-5, -18), Vector2(10, 12)),
+						Color(0.75, 0.55, 0.30))
+					draw_circle(centro_i + Vector2(-4, 0), 4, Color(0.85, 1, 0.9))
+				"energia": # cristal de energia NOVA
+					draw_circle(centro_i, 20, Color(1, 0.85, 0.3, 0.25))
+					draw_colored_polygon(PackedVector2Array([
+						centro_i + Vector2(0, -20), centro_i + Vector2(12, 0),
+						centro_i + Vector2(0, 20), centro_i + Vector2(-12, 0)]),
+						Color(1, 0.80, 0.25))
+					draw_colored_polygon(PackedVector2Array([
+						centro_i + Vector2(0, -20), centro_i + Vector2(12, 0),
+						centro_i, centro_i + Vector2(-12, 0)]),
+						Color(1, 0.95, 0.6))
+				"escudo": # escudo temporario
+					draw_circle(centro_i, 20, Color(0.55, 0.9, 1, 0.25))
+					draw_colored_polygon(PackedVector2Array([
+						centro_i + Vector2(-14, -16), centro_i + Vector2(14, -16),
+						centro_i + Vector2(16, 4), centro_i + Vector2(0, 20),
+						centro_i + Vector2(-16, 4)]), Color(0.45, 0.75, 1))
+					draw_circle(centro_i, 6, COR_OURO)
+				_:
+					var c: Color = Color(0.45, 1, 0.55) if pk["tipo"] == "vida" else Color(1, 0.85, 0.3)
+					draw_circle(centro_i, 17, c)
+					draw_circle(centro_i, 12, Color(0.12, 0.1, 0.22))
+					var letter: String = "+" if pk["tipo"] == "vida" else "M"
+					draw_string(font, pos - Vector2(camera_x + 7, -8), letter,
+						HORIZONTAL_ALIGNMENT_LEFT, -1, 24, c)
 	# telegrafo do chefao: mostra onde o ataque vai bater
 	if boss_active and boss["fase"] == "telegrafo":
 		var pisca: float = 0.45 + 0.4 * sin(time * 22.0)
 		_popup_telegrafo(pisca)
+	# circulo de defesa opcional
+	if not defesa.is_empty() and not bool(defesa.get("feita", false)):
+		var cx_d: float = float(defesa["x"]) - camera_x
+		if cx_d > -500.0 and cx_d < VIEW_W + 500.0:
+			var ativa_d: bool = bool(defesa.get("ativa", false))
+			draw_set_transform(Vector2(cx_d, GROUND_Y + 4) + shake_off, 0,
+				Vector2(1, 0.20))
+			draw_arc(Vector2.ZERO, 240.0, 0, TAU, 48,
+				Color(0.75, 0.55, 1, 0.85 if ativa_d else 0.45), 5.0)
+			draw_set_transform(shake_off, 0, Vector2.ONE)
+			var rot_d := "DEFESA" + (" · ONDA " + str(int(defesa["onda"]) + 1) + "/3"
+				if ativa_d else " (opcional)")
+			_texto(rot_d, Vector2(cx_d - _largura(rot_d, 20) / 2.0, GROUND_Y - 210),
+				20, Color(0.85, 0.7, 1))
+	# aneis e obstaculos do trecho de voo
+	for anel in aneis_voo:
+		if bool(anel.get("pego", false)) or not _visivel(anel["pos"].x):
+			continue
+		var ca: Vector2 = anel["pos"] - Vector2(camera_x, 0)
+		draw_arc(ca, 44.0, 0, TAU, 36, Color(1, 0.82, 0.25, 0.95), 7.0)
+		draw_arc(ca, 44.0, time * 2.2, time * 2.2 + TAU * 0.4, 20,
+			Color(1, 0.97, 0.7), 7.0)
+	for obs in obstaculos_voo:
+		if not _visivel(obs["pos"].x):
+			continue
+		var co: Vector2 = obs["pos"] - Vector2(camera_x, 0)
+		draw_circle(co, 34.0, Color(0.30, 0.26, 0.42))
+		draw_circle(co + Vector2(-10, -8), 22.0, Color(0.42, 0.38, 0.58))
+		draw_circle(co + Vector2(12, 6), 18.0, Color(0.24, 0.20, 0.36))
+		_texto("!", co + Vector2(-5, -40), 30, COR_PERIGO)
+	# rastros de lava/fogo no chao
+	for rl in rastros_lava:
+		if not _visivel(rl["pos"].x):
+			continue
+		var cl: Vector2 = rl["pos"] - Vector2(camera_x, 0)
+		var alt_l: float = 26.0 + 12.0 * absf(sin(time * 9.0 + cl.x * 0.05))
+		draw_colored_polygon(PackedVector2Array([
+			cl + Vector2(-42, 4), cl + Vector2(-14, -alt_l),
+			cl + Vector2(6, 4), cl + Vector2(22, -alt_l * 0.8),
+			cl + Vector2(42, 4)]), Color(1, 0.38, 0.10, 0.85))
+		draw_colored_polygon(PackedVector2Array([
+			cl + Vector2(-20, 4), cl + Vector2(0, -alt_l * 0.6),
+			cl + Vector2(20, 4)]), Color(1, 0.78, 0.25, 0.9))
 	# inimigos (sombra blob + contorno escuro: leitura sobre qualquer fundo)
 	for e in enemies:
 		if not _visivel(e["pos"].x, 340.0):
 			continue
-		if e["tipo"] in ["spider", "knight"]:
-			_sombra_blob(e["pos"], 52.0)
-		elif e["tipo"] == "ghost":
-			_sombra_blob(e["pos"] + Vector2(0, 40), 40.0)
+		if _eh_terrestre(str(e["tipo"])):
+			_sombra_blob(e["pos"], 52.0 * float(e.get("escala", 1.0)))
+		else:
+			_sombra_blob(e["pos"] + Vector2(0, 40), 44.0)
 		var flash: Color = Color(2.2, 1.4, 1.4) if e["hit_t"] > 0.0 and not bool(_op("reduzir_flash")) else Color.WHITE
 		var tinta_e: Color = e.get("tinta", Color.WHITE)
 		var mod_e := Color(flash.r * tinta_e.r, flash.g * tinta_e.g, flash.b * tinta_e.b)
@@ -3871,7 +5389,7 @@ func _draw_world() -> void:
 			esx = 1.0 - sin(e["t"] * 4.0) * 0.02
 		match e["tipo"]:
 			"spider":
-				_sprite_contorno("spider", e["pos"], 142, 96, flip, mod_e, esx, esy)
+				_sprite_contorno("spider", e["pos"], 142, 96, flip, mod_e, esx * float(e.get("escala", 1.0)), esy * float(e.get("escala", 1.0)))
 				# olhos vermelhos brilhando (leitura + identidade)
 				var olho: Vector2 = e["pos"] - Vector2(camera_x - e["dir"] * 34.0, 58)
 				draw_circle(olho, 5.0, COR_PERIGO)
@@ -3880,17 +5398,17 @@ func _draw_world() -> void:
 					_texto("!", e["pos"] - Vector2(camera_x + 5, 128), 36, COR_PERIGO)
 			"ghost":
 				var onda_g: float = sin(e["t"] * 5.0) * 0.06
-				_sprite_contorno("ghost", e["pos"] + Vector2(0, 8), 110, 134, flip,
+				_sprite_contorno("ghost", e["pos"] + Vector2(0, 8), 110 * float(e.get("escala", 1.0)), 134 * float(e.get("escala", 1.0)), flip,
 					Color(mod_e.r, mod_e.g, mod_e.b, 0.88 * mod_e.a), esx + onda_g, esy - onda_g)
 				if e["flee"] > 0.0:
 					_texto("!", e["pos"] - Vector2(camera_x + 5, 150), 32, Color(1, 0.95, 0.6))
 			"bat":
 				var fr: String = "bat1" if int(e["t"] * (14.0 if estado_e == "mergulho" else 9.0)) % 2 == 0 else "bat2"
-				_sprite_contorno(fr, e["pos"] + Vector2(0, 30), 124, 74, flip, mod_e, esx, esy)
+				_sprite_contorno(fr, e["pos"] + Vector2(0, 30), 124, 74, flip, mod_e, esx * float(e.get("escala", 1.0)), esy * float(e.get("escala", 1.0)))
 				if estado_e == "preparo":
 					_texto("!", e["pos"] - Vector2(camera_x + 5, 66), 34, COR_PERIGO)
 			"knight":
-				_sprite_contorno("knight", e["pos"], 132, 168, flip, mod_e, esx, esy)
+				_sprite_contorno("knight", e["pos"], 132, 168, flip, mod_e, esx * float(e.get("escala", 1.0)), esy * float(e.get("escala", 1.0)))
 				# pluma do elmo na cor do mundo + escudo erguido no preparo
 				var pluma: Vector2 = e["pos"] - Vector2(camera_x, 168)
 				var cor_pluma: Color = [Color(0.35, 0.9, 0.45), Color(1, 0.75, 0.3),
@@ -3904,19 +5422,108 @@ func _draw_world() -> void:
 					var esc: Vector2 = e["pos"] - Vector2(camera_x - e["dir"] * 52.0, 92)
 					draw_arc(esc, 40, -PI / 2.0, PI / 2.0, 24, Color(0.75, 0.9, 1), 6.0)
 					_texto("!", e["pos"] - Vector2(camera_x + 5, 196), 36, COR_PERIGO)
+			_:
+				# criaturas novas: textura cacheada desenhada em codigo
+				var dados_c: Dictionary = CRIATURAS.get(str(e["tipo"]), {})
+				var esc_c: float = float(e.get("escala", 1.0))
+				var larg_c: float = float(dados_c.get("larg", 140)) * esc_c
+				var alt_c: float = float(dados_c.get("alt", 110)) * esc_c
+				var pos_c: Vector2 = e["pos"]
+				if str(e["tipo"]) == "bruxa_voadora":
+					pos_c += Vector2(0, 26 + sin(e["t"] * 3.8) * 6.0)
+					# rastro magico da vassoura da bruxa
+					for k in 4:
+						draw_circle(pos_c - Vector2(camera_x + e["dir"] * (60.0 + k * 26.0),
+							34.0 - k * 5.0), 7.0 - k * 1.2,
+							Color(0.75, 0.45, 1, 0.35 - k * 0.07))
+				elif str(e["tipo"]) == "dragao":
+					pos_c += Vector2(0, 30)
+				elif not _eh_terrestre(str(e["tipo"])):
+					pos_c += Vector2(0, 24)
+				if estado_e == "enterrado":
+					# so o monte de terra se movendo (contra-jogo: area)
+					var monte: Vector2 = e["pos"] - Vector2(camera_x, 0)
+					draw_colored_polygon(PackedVector2Array([
+						monte + Vector2(-52, 2), monte + Vector2(-20, -30),
+						monte + Vector2(18, -36), monte + Vector2(52, 2)]),
+						Color(0.52, 0.40, 0.24))
+					draw_circle(monte + Vector2(30, -30), 7.0, Color(0.92, 0.72, 0.25))
+				elif estado_e == "montando":
+					var pilha: Vector2 = e["pos"] - Vector2(camera_x, 0)
+					draw_circle(pilha + Vector2(-24, -12), 13.0, Color(0.92, 0.90, 0.82))
+					draw_circle(pilha + Vector2(8, -20), 15.0, Color(0.92, 0.90, 0.82))
+					draw_circle(pilha + Vector2(30, -10), 11.0, Color(0.85, 0.83, 0.75))
+					_texto("!", pilha + Vector2(-5, -52), 32, COR_PERIGO)
+				else:
+					var rot_c := 0.0
+					if str(e["tipo"]) == "dragao":
+						rot_c = sin(e["t"] * 7.0) * 0.05 # asas batendo (balanco)
+						var bater: float = 1.0 + sin(e["t"] * 7.0) * 0.07
+						esy *= bater
+					elif str(e["tipo"]) == "bruxa_voadora":
+						rot_c = sin(e["t"] * 3.8) * 0.08
+					_sprite("", pos_c + Vector2(0, 3), larg_c + 7, alt_c + 7,
+						flip, Color.WHITE, esx, esy, rot_c,
+						tex_criatura_sil.get(str(e["tipo"])))
+					_sprite("", pos_c, larg_c, alt_c, flip, mod_e, esx, esy,
+						rot_c, tex_criatura.get(str(e["tipo"])))
+					if estado_e == "preparo":
+						_texto("!", e["pos"] - Vector2(camera_x + 5, alt_c + 26),
+							36, COR_PERIGO)
+					if str(e["tipo"]) == "basilisco" and estado_e == "preparo":
+						# olhar petrificante: raio avisado ate o jogador
+						var olho_b: Vector2 = e["pos"] + Vector2(e["dir"] * 62.0, -92) \
+							- Vector2(camera_x, 0)
+						var alvo_b: Vector2 = p_pos + Vector2(0, -80) - Vector2(camera_x, 0)
+						var pisca_b: float = 0.35 + 0.3 * sin(time * 20.0)
+						draw_line(olho_b, alvo_b, Color(0.75, 0.9, 1, pisca_b), 7.0)
+						draw_line(olho_b, alvo_b, Color(1, 1, 1, pisca_b), 2.5)
+						_texto("OLHAR! VIRE DE COSTAS", Vector2(
+							alvo_b.x - _largura("OLHAR! VIRE DE COSTAS", 20) / 2.0,
+							alvo_b.y - 56), 20, Color(0.85, 0.92, 1))
+					if str(e["tipo"]) == "cultista" and estado_e == "canalizando":
+						draw_arc(e["pos"] - Vector2(camera_x, 70), 54.0,
+							time * 3.0, time * 3.0 + TAU * 0.75, 32,
+							Color(0.75, 0.55, 1, 0.9), 4.0)
+			# elite/mini-chefe: coroa dourada + nome do mini
+		if bool(e.get("elite", false)) or bool(e.get("mini_chefe", false)):
+			var esc_m: float = float(e.get("escala", 1.0))
+			var topo_m: Vector2 = e["pos"] - Vector2(camera_x,
+				float(CRIATURAS.get(str(e["tipo"]), {}).get("alt", 120)) * esc_m + 16.0)
+			draw_colored_polygon(PackedVector2Array([
+				topo_m + Vector2(-16, 0), topo_m + Vector2(-16, -14),
+				topo_m + Vector2(-6, -5), topo_m + Vector2(0, -18),
+				topo_m + Vector2(6, -5), topo_m + Vector2(16, -14),
+				topo_m + Vector2(16, 0)]), COR_OURO)
+			if bool(e.get("mini_chefe", false)):
+				var nome_mini: String = CRIATURAS.get(str(e["tipo"]), {}).get("nome", "")
+				_texto(nome_mini, topo_m + Vector2(-_largura(nome_mini, 19) / 2.0, -24),
+					19, Color(1, 0.88, 0.45))
 		if e["hp"] < e["hp_max"]:
-			var bw := 64.0
+			var bw := 64.0 * float(e.get("escala", 1.0))
 			var bp: Vector2 = e["pos"] - Vector2(camera_x + bw / 2.0, 128 if e["tipo"] == "knight" else 104)
 			draw_rect(Rect2(bp, Vector2(bw, 7)), Color(0, 0, 0, 0.65))
 			draw_rect(Rect2(bp, Vector2(bw * clamp(e["hp"] / e["hp_max"], 0, 1), 7)),
 				Color(0.95, 0.35, 0.4))
 	for c in corpses:
-		var nome_c: String = {"spider":"spider", "ghost":"ghost", "bat":"bat1", "knight":"knight"}[c["tipo"]]
-		var tam: Vector2 = {"spider":Vector2(142, 96), "ghost":Vector2(110, 134),
-			"bat":Vector2(124, 74), "knight":Vector2(132, 168)}[c["tipo"]]
+		var tex_c: Texture2D = null
+		var tam := Vector2(140, 110)
+		if tex_criatura.has(str(c["tipo"])):
+			tex_c = tex_criatura[str(c["tipo"])]
+			var dados_cd: Dictionary = CRIATURAS.get(str(c["tipo"]), {})
+			tam = Vector2(float(dados_cd.get("larg", 140)),
+				float(dados_cd.get("alt", 110))) * float(c.get("escala", 1.0))
+		else:
+			var nome_c: String = {"spider":"spider", "ghost":"ghost",
+				"bat":"bat1", "knight":"knight"}.get(str(c["tipo"]), "spider")
+			tam = {"spider":Vector2(142, 96), "ghost":Vector2(110, 134),
+				"bat":Vector2(124, 74), "knight":Vector2(132, 168)}.get(
+					str(c["tipo"]), Vector2(140, 110))
+			tam *= float(c.get("escala", 1.0))
+			tex_c = tex[nome_c]
 		var centro: Vector2 = c["pos"] - Vector2(camera_x, tam.y / 2.0)
 		draw_set_transform(centro + shake_off, c["rot"], Vector2.ONE)
-		draw_texture_rect(tex[nome_c], Rect2(-tam.x / 2.0, -tam.y / 2.0, tam.x, tam.y),
+		draw_texture_rect(tex_c, Rect2(-tam.x / 2.0, -tam.y / 2.0, tam.x, tam.y),
 			false, Color(1, 1, 1, clamp(float(c["t"]), 0.0, 1.0)))
 		draw_set_transform(shake_off, 0, Vector2.ONE)
 	# boss (flash branco ao apanhar; treme no telegrafo)
@@ -3959,9 +5566,29 @@ func _draw_world() -> void:
 				draw_colored_polygon(PackedVector2Array([
 					Vector2(ax2 - 20, bpos.y), Vector2(ax2, bpos.y - alt - 70.0),
 					Vector2(ax2 + 20, bpos.y)]), Color(1, 0.35, 0.15, 0.4))
-		_draw_acessorio_chefe(str(f_boss["acessorio"]), bpos, esc_b, true)
-		_sprite_contorno(bs, bpos, 345, 238, boss["dir"] < 0, bflash, bsx, bsy)
-		_draw_acessorio_chefe(str(f_boss["acessorio"]), bpos, esc_b, false)
+		var chefe_especial := ""
+		if "Dragão" in str(f_boss["boss"]):
+			chefe_especial = "dragao"
+		elif "Basilisco" in str(f_boss["boss"]):
+			chefe_especial = "basilisco"
+		elif "Cão de Três Cabeças" in str(f_boss["boss"]):
+			chefe_especial = "cao_tres_cabecas"
+		if chefe_especial != "":
+			var bater_b: float = 1.0 + sin(time * 6.0) * 0.05 \
+				if chefe_especial == "dragao" else 1.0
+			var pos_esp: Vector2 = bpos + Vector2(0, 26 if chefe_especial == "dragao" else 0)
+			_sprite("", pos_esp + Vector2(0, 4), 400 * esc_b, 300 * esc_b,
+				boss["dir"] < 0, Color.WHITE, bsx, bsy * bater_b,
+				sin(time * 6.0) * 0.03 if chefe_especial == "dragao" else 0.0,
+				tex_criatura_sil.get(chefe_especial))
+			_sprite("", pos_esp, 392 * esc_b, 292 * esc_b,
+				boss["dir"] < 0, bflash, bsx, bsy * bater_b,
+				sin(time * 6.0) * 0.03 if chefe_especial == "dragao" else 0.0,
+				tex_criatura.get(chefe_especial))
+		else:
+			_draw_acessorio_chefe(str(f_boss["acessorio"]), bpos, esc_b, true)
+			_sprite_contorno(bs, bpos, 345, 238, boss["dir"] < 0, bflash, bsx, bsy)
+			_draw_acessorio_chefe(str(f_boss["acessorio"]), bpos, esc_b, false)
 		if boss_active and bool(boss.get("escudo", false)) \
 				and str(boss.get("fase", "")) == "persegue":
 			# escudo erguido na frente: postura de bloqueio legivel.
@@ -3985,7 +5612,7 @@ func _draw_world() -> void:
 			draw_circle(centro_e, 6.0 * esc_b, Color(0.65, 0.9, 1.0))
 	# afterimages (pulo duplo / vassoura)
 	for ai in afterimages:
-		_sprite(ai["frame"], ai["pos"], 132, 154, ai["flip"],
+		_sprite(ai["frame"], ai["pos"], _largura_mago(154.0), 154, ai["flip"],
 			Color(ai["cor"].r, ai["cor"].g, ai["cor"].b, ai["cor"].a * clampf(ai["t"] / 0.32, 0, 1)))
 	# jogador
 	_sombra_blob(p_pos, 46.0, p_pos.y if p_ground else GROUND_Y)
@@ -3996,8 +5623,20 @@ func _draw_world() -> void:
 		var pp := p_pos + (Vector2(0, -18) if flying > 0.0 else Vector2.ZERO)
 		if flying > 0.0:
 			var vel_bal: float = 0.7 + clampf(p_vel.length() / 420.0, 0.0, 1.1)
-			_draw_vassoura(p_pos - Vector2(camera_x - p_facing * 6.0, 44),
-				1.06, p_facing < 0, vassoura_inclina, vel_bal)
+			if veiculo == "moto":
+				# moto voadora: mago montado, inclinacao, faiscas do escapamento
+				_draw_moto(p_pos - Vector2(camera_x, 26), 0.92, p_facing < 0,
+					vassoura_inclina * 0.8)
+				for k in 3:
+					var esc_p: Vector2 = p_pos - Vector2(
+						camera_x + p_facing * (86.0 + k * 22.0), 6.0 - k * 7.0)
+					draw_circle(esc_p, 6.0 - k * 1.4,
+						Color(0.75, 0.65, 1, 0.40 - k * 0.11))
+					_faisca(esc_p + Vector2(-p_facing * 8.0, -6), 4.5,
+						Color(1, 0.85, 0.4, 0.9))
+			else:
+				_draw_vassoura(p_pos - Vector2(camera_x - p_facing * 6.0, 44),
+					1.06, p_facing < 0, vassoura_inclina, vel_bal)
 			frame = "mage_shoot"
 		elif not p_ground:
 			frame = "mage_jump"
@@ -4008,53 +5647,28 @@ func _draw_world() -> void:
 		var h: float = 116.0 if p_crouch else 154.0
 		var respira: float = 1.0 + sin(time * 2.2) * 0.012 if p_ground and abs(p_vel.x) < 20.0 else 1.0
 		var inclina: float = clampf(p_vel.x / 340.0, -1.0, 1.0) * 0.07 if p_ground else clampf(p_vel.y / 1400.0, -0.08, 0.1) * p_facing
-		# capa ondulando atras (procedural: vento + velocidade, cor do
-		# personagem criado)
-		var capa_base := pp - Vector2(camera_x - p_facing * 20.0, h * 0.78)
-		var capa_pts := PackedVector2Array()
-		for k in 5:
-			var t_c := float(k) / 4.0
-			capa_pts.append(capa_base + Vector2(
-				-p_facing * (14.0 + t_c * (44.0 + absf(p_vel.x) * 0.09)),
-				t_c * h * 0.62 + sin(time * 7.0 - t_c * 4.0) * (4.0 + t_c * 9.0)))
-		for k in range(4, -1, -1):
-			var t_c2 := float(k) / 4.0
-			capa_pts.append(capa_base + Vector2(
-				-p_facing * (2.0 + t_c2 * (30.0 + absf(p_vel.x) * 0.06)),
-				t_c2 * h * 0.58 + 14.0 + sin(time * 7.0 - t_c2 * 4.0 + 0.8) * 7.0))
-		var capa_jogo := _cor_pers("capa").darkened(0.08)
-		draw_colored_polygon(capa_pts,
-			Color(capa_jogo.r, capa_jogo.g, capa_jogo.b, 0.95))
 		# rim light frio atras: separa o mago de fundo escuro (estudo)
-		_sprite(frame, pp + Vector2(-p_facing * 3.0, -3.0), 132, h,
+		_sprite(frame, pp + Vector2(-p_facing * 3.0, -3.0), _largura_mago(h), h,
 			p_facing < 0, Color(0.62, 0.80, 1.0, 0.38),
 			1.0 + 0.26 * p_squash, (1.0 - 0.26 * p_squash) * respira,
 			vassoura_inclina * 0.55 if flying > 0.0 else inclina)
-		_sprite_contorno(frame, pp, 132, h, p_facing < 0, Color.WHITE,
+		_sprite_contorno(frame, pp, _largura_mago(h), h, p_facing < 0, Color(0.75, 0.80, 0.92) if petrificado_t > 0.0 else Color.WHITE,
 			1.0 + 0.26 * p_squash, (1.0 - 0.26 * p_squash) * respira,
 			vassoura_inclina * 0.55 if flying > 0.0 else inclina)
-		_draw_acessorio_mago(pp - Vector2(camera_x, 0), h / 154.0, p_facing)
-		# varinha apontando para a mira (corpo acompanha o cursor/joystick)
-		var mira_dir := Vector2(p_facing, 0)
-		if state == "play":
-			if touch_mode:
-				mira_dir = touch_aim
-			else:
-				var om := p_pos + Vector2(p_facing * 36.0, -88.0)
-				var dm: Vector2 = (get_global_mouse_position() + Vector2(camera_x, 0)) - om
-				if dm.length() > 8.0:
-					mira_dir = dm.normalized()
-		var mao := pp - Vector2(camera_x - p_facing * 34.0, 88)
-		var ponta_v := mao + mira_dir * 46.0
-		draw_line(mao, ponta_v, Color(0.45, 0.3, 0.16), 6.0)
-		draw_line(mao, ponta_v, Color(0.65, 0.45, 0.25), 3.0)
-		# piscar: palpebra rapida a cada ~3,4s (idle com vida)
-		if fmod(time, 3.4) < 0.11 and p_ground and absf(p_vel.x) < 30.0:
-			var olho_p := pp - Vector2(camera_x - p_facing * 9.0, 126)
-			draw_line(olho_p + Vector2(-7, 0), olho_p + Vector2(7, 0),
-				Color(0.16, 0.1, 0.08), 4.0)
+		# a varinha da FOTO e a unica varinha; so o brilho da gema por cima
+		var ponta_v: Vector2 = _gema_foto() - Vector2(camera_x, 0) + (pp - p_pos)
+		# (foto exata: sem piscar desenhado por cima)
 		# gema da varinha: nucleo na cor do personagem, halo na cor do
 		# poder (cinza em recarga, dourado pulsante com a NOVA cheia)
+		if escudo_t > 0.0:
+			draw_arc(pp - Vector2(camera_x, 78), 86.0, time * 1.8,
+				time * 1.8 + TAU * 0.85, 40, Color(0.55, 0.9, 1, 0.75), 4.0)
+			draw_circle(pp - Vector2(camera_x, 78), 86.0,
+				Color(0.55, 0.9, 1, 0.07))
+		if petrificado_t > 0.0:
+			_texto("PETRIFICADO!", pp - Vector2(camera_x
+				+ _largura("PETRIFICADO!", 20) / 2.0, 178), 20,
+				Color(0.85, 0.90, 1))
 		var gema: Vector2 = ponta_v
 		var gcor: Color = Powers.LIST[power_idx]["cor"]
 		if special_meter >= 100.0:
@@ -4089,20 +5703,35 @@ func _draw_world() -> void:
 				pos + Vector2(-16, 20), pos + Vector2(0, -alt_o * 0.62),
 				pos + Vector2(16, 20)]), Color(1, 0.78, 0.3))
 			continue
-		# projetil inimigo: grande, vermelho/magenta, nucleo branco, pulso
+		# projetil inimigo: grande, perigoso, identidade por tipo
 		var pulso: float = 1.0 + 0.16 * sin(time * 18.0 + pos.x * 0.05)
-		draw_circle(pos, 15.0 * pulso, Color(1, 0.15, 0.45, 0.35))
+		var cor_tiro := Color(1, 0.18, 0.38)
+		match str(s.get("tipo", "")):
+			"pocao":
+				cor_tiro = Color(0.72, 0.35, 1)
+			"pagina":
+				cor_tiro = Color(0.95, 0.90, 0.75)
+			"osso":
+				cor_tiro = Color(0.92, 0.90, 0.82)
+			"neve":
+				cor_tiro = Color(0.75, 0.92, 1)
+			"veneno":
+				cor_tiro = Color(0.45, 0.95, 0.35)
+			"fogo_cao":
+				cor_tiro = Color(1, 0.45, 0.12)
+		draw_circle(pos, 15.0 * pulso, Color(cor_tiro.r, cor_tiro.g, cor_tiro.b, 0.35))
 		draw_circle(pos, 10.5 * pulso, Color(0.08, 0.02, 0.06))
-		draw_circle(pos, 9.0 * pulso, Color(1, 0.18, 0.38))
+		draw_circle(pos, 9.0 * pulso, cor_tiro)
 		draw_circle(pos, 4.0 * pulso, Color.WHITE)
 	for pt in particles:
 		draw_circle(pt["pos"] - Vector2(camera_x, 0), pt["r"], pt["color"])
 	for pp in popups:
-		var w: float = font.get_string_size(pp["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, pp["size"]).x
+		var txt_pp := _tr(str(pp["text"]))
+		var w: float = font.get_string_size(txt_pp, HORIZONTAL_ALIGNMENT_LEFT, -1, pp["size"]).x
 		var pos: Vector2 = pp["pos"] - Vector2(camera_x + w / 2.0, 0)
-		draw_string(font, pos + Vector2(2, 2), pp["text"], HORIZONTAL_ALIGNMENT_LEFT, -1,
+		draw_string(font, pos + Vector2(2, 2), txt_pp, HORIZONTAL_ALIGNMENT_LEFT, -1,
 			pp["size"], Color(0, 0, 0, 0.8))
-		draw_string(font, pos, pp["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, pp["size"], pp["color"])
+		draw_string(font, pos, txt_pp, HORIZONTAL_ALIGNMENT_LEFT, -1, pp["size"], pp["color"])
 	# mira (ponto que o Hiago gostou): cursor no PC, direcao do joystick no celular
 	if state == "play":
 		var mira_pos: Vector2
@@ -4290,13 +5919,19 @@ func _draw_hud() -> void:
 	if bool(personagem["criado"]):
 		_texto("★ " + _nome_mago(), Vector2(16, 158), 18,
 			Color(1.0, 0.90, 0.55))
+	if escudo_t > 0.0:
+		_texto("ESCUDO " + str(int(ceil(escudo_t))) + "s", Vector2(170, 158), 18,
+			Color(0.55, 0.9, 1))
 	if flying > 0.0:
-		# tempo de voo: mini vassoura nova + barra que esvazia
+		# tempo de voo: mini vassoura/moto + barra que esvazia
 		var placa_v := Rect2(12, 168, 208, 38)
 		_draw_panel(placa_v)
-		_draw_vassoura(Vector2(58, 187), 0.30, false,
-			sin(time * 3.0) * 0.06, 1.0)
-		var frac_v: float = clampf(flying / 14.0, 0.0, 1.0)
+		if veiculo == "moto":
+			_draw_moto(Vector2(58, 187), 0.26, false, sin(time * 3.0) * 0.06)
+		else:
+			_draw_vassoura(Vector2(58, 187), 0.30, false,
+				sin(time * 3.0) * 0.06, 1.0)
+		var frac_v: float = clampf(flying / (VOO_DURACAO + (2.0 if veiculo == "moto" else 0.0)), 0.0, 1.0)
 		draw_rect(Rect2(98, 180, 78, 13), Color(0.05, 0.05, 0.1, 0.9))
 		draw_rect(Rect2(98, 180, 78 * frac_v, 13),
 			COR_PERIGO if flying < 3.0 and int(time * 6.0) % 2 == 0
@@ -4314,7 +5949,7 @@ func _draw_hud() -> void:
 	_texto(str(crystals_got) + "/" + str(crystals_total) + (" SEGREDO!" if secret_got else ""),
 		placa.position + Vector2(44, 32), 20, Color(0.75, 0.95, 1))
 	var pts_size: int = 19 + int(score_pulse * 4.0)
-	_texto(str(score) + " pts  " + _fmt_time(mission_time), placa.position + Vector2(16, 58),
+	_texto(str(score) + " pts  " + _fmt_time(mission_time) + "  " + _nome_dificuldade(), placa.position + Vector2(16, 58),
 		pts_size, Color(1, 0.92, 0.6))
 	_draw_mute_btn()
 	var pr := _pause_rect()
@@ -4615,8 +6250,10 @@ func _draw_title() -> void:
 		var x := fmod(time * (55.0 + k * 18.0) + k * 420.0, VIEW_W + 320.0) - 160.0
 		var y := 66.0 + k * 34.0 + sin(time * 2.0 + k) * 8.0
 		_draw_vassoura(Vector2(x, y), 0.46, false, sin(time * 1.7 + k) * 0.05, 1.0)
-		draw_texture_rect(tex_mago_tex_original["mage_idle"],
-			Rect2(x - 29, y - 58, 62, 72), false, Color(0.05, 0.04, 0.12, 0.92))
+		var larg_t: float = _largura_mago(72.0)
+		draw_texture_rect(tex["mage_idle"],
+			Rect2(x - larg_t / 2.0, y - 58, larg_t, 72), false,
+			Color(0.05, 0.04, 0.12, 0.92))
 	_vass_silhueta = false
 	for k in 16:
 		var x := fmod(k * 173.0 + time * 24.0, VIEW_W)
@@ -4639,7 +6276,8 @@ func _draw_title() -> void:
 			total_stars += int(st)
 		var prog := (_nome_mago() + " · " if bool(personagem["criado"]) else "") \
 			+ str(unlocked + 1) + "/76 fases - " \
-			+ str(total_stars) + "/228 estrelas - " + str(total_crystals) + " cristais"
+			+ str(total_stars) + "/228 estrelas - " + str(total_crystals) + " cristais" \
+			+ " · " + _nome_dificuldade()
 		var pw2: float = _largura(prog, 22) + 48.0
 		_draw_panel(Rect2((VIEW_W - pw2) / 2.0, VIEW_H / 2.0 - 56, pw2, 40))
 		_texto(prog, Vector2((VIEW_W - _largura(prog, 22)) / 2.0, VIEW_H / 2.0 - 29),
@@ -4648,9 +6286,11 @@ func _draw_title() -> void:
 	_button(_title_btn_rect(1),
 		"MEU PERSONAGEM" if bool(personagem["criado"]) else "CRIAR PERSONAGEM",
 		25, title_foco == 1)
-	_button(_title_btn_rect(2), "COMO JOGAR", 26, title_foco == 2)
-	_button(_title_btn_rect(3), "OPÇÕES", 26, title_foco == 3)
-	_button(_title_btn_rect(4), "COLEÇÃO", 26, title_foco == 4)
+	_button(_title_btn_rect(2), "DIFICULDADE: " + _nome_dificuldade(), 24, title_foco == 2)
+	_button(_title_btn_rect(3), "IDIOMA: " + I18n.IDIOMAS[_idioma()], 24, title_foco == 3)
+	_button(_title_btn_rect(4), "COMO JOGAR", 26, title_foco == 4)
+	_button(_title_btn_rect(5), "OPÇÕES", 26, title_foco == 5)
+	_button(_title_btn_rect(6), "COLEÇÃO", 26, title_foco == 6)
 	_texto(VERSAO + " - Godot", Vector2(18, VIEW_H - 16), 18, COR_TEXTO_FRACO)
 	var frase := "A magia nunca se apaga..."
 	_texto(frase, Vector2(VIEW_W - _largura(frase, 18) - 18, VIEW_H - 16), 18, COR_TEXTO_FRACO)

@@ -992,6 +992,16 @@ func _gerar_efeitos() -> void:
 			[1046.0, 0.1, 0.18, 0.26], [1318.0, 0.2, 0.18, 0.26],
 			[1568.0, 0.3, 0.4, 0.3]])),
 		_sino(2093.0, 0.5, 0.12), 0.3))
+	# --- criaturas/veiculo v4.4 ---
+	_streams["motor"] = _wav(_misturar(
+		_tom(72.0, 118.0, 0.85, 0.42, "quadrada"),
+		_ruido(0.85, 0.30, 0.12)))
+	_streams["risada"] = _wav(_sequencia([
+		[1180.0, 0.0, 0.09, 0.26, "triangulo"], [980.0, 0.10, 0.09, 0.26, "triangulo"],
+		[1240.0, 0.20, 0.09, 0.26, "triangulo"], [860.0, 0.30, 0.16, 0.26, "triangulo"]]))
+	_streams["uivo"] = _wav(_tom(420.0, 760.0, 0.65, 0.30, "triangulo"))
+	_streams["baforada"] = _wav(_misturar(
+		_ruido(0.7, 0.5, 0.06), _tom(160.0, 70.0, 0.7, 0.34, "quadrada")))
 	# --- aliases obvios (mesmo buffer, custo zero) ---
 	_streams["menu"] = _streams["menu_abrir"]
 	_streams["segredo_encontrado"] = _streams["segredo"]
