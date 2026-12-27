@@ -107,15 +107,15 @@ body {
 			<div id="status-notice"></div>
 		</div>
 
-		<script src="$GODOT_URL?v=4.6.3"></script>
+		<script src="$GODOT_URL?v=4.6.4"></script>
 		<script>
 const GODOT_CONFIG = $GODOT_CONFIG;
 const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
-// v4.6.3: pacote versionado. Sem isso, logo apos um deploy o navegador
+// v4.6.4: pacote versionado. Sem isso, logo apos um deploy o navegador
 // pode misturar HTML/JS em cache com o .pck novo (ou baixar o pacote
 // no meio da publicacao) e o motor aborta com "unreachable" na tela
 // de abertura. A query forca o pacote desta versao, inteiro.
-GODOT_CONFIG['mainPack'] = 'index.pck?v=4.6.3';
+GODOT_CONFIG['mainPack'] = 'index.pck?v=4.6.4';
 const engine = new Engine(GODOT_CONFIG);
 
 (function () {
@@ -155,7 +155,7 @@ const engine = new Engine(GODOT_CONFIG);
 
 	function displayFailureNotice(err) {
 		console.error(err);
-		// v4.6.3: uma nova tentativa automatica, furando o cache.
+		// v4.6.4: uma nova tentativa automatica, furando o cache.
 		// Se o carregamento falhar (ex.: "unreachable" por arquivo
 		// misturado/truncado logo apos deploy), recarrega UMA vez com
 		// URL nova; se falhar de novo, mostra aviso em portugues com

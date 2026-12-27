@@ -40,6 +40,23 @@ a anterior; **estrelas** (1 a 3 por fase), **recordes** de pontos e tempo,
 **desafio opcional** e **segredo** de cada fase ficam salvos — motivo pra
 rejogar. A lista completa dos 76 chefes vive em `scripts/level_data.gd`.
 
+## O que tem de novo (v4.6.4) — correção de verdade do "unreachable"
+
+- Reproduzido num navegador headless com o pacote publicado: o motor
+  abortava antes do título com `alloc_static: mem null` +
+  `RuntimeError: unreachable`. Não era cache.
+- Causa: os atlas base64 dos sprites eram gerados em pedacinhos de
+  100 caracteres concatenados com `+` — o dragão sozinho tinha
+  **1.152 termos** numa expressão só (golem 766, título 1.249).
+  Avaliar isso ao carregar o script estourava a pilha do WASM na
+  web (no nativo passava, por isso a suíte headless não pegava).
+- Correção: base64 re-fatiado em pedacos de 6.000 caracteres
+  (no máximo ~21 termos por expressão) em `sprites_prontos.gd`,
+  `fundos_fase.gd`, `titulo_fundo.gd` e `modelos_foto.gd`; geradores
+  em `tools/` atualizados e teste de regressão na suíte travando
+  concatenação profunda. Conferido abrindo o export web num
+  navegador até a tela inicial aparecer.
+
 ## O que tem de novo (v4.6.3) — correção do erro "unreachable" ao abrir
 
 - Logo após a publicação da v4.6.2, o jogo podia abrir na tela do

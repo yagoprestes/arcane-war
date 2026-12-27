@@ -680,7 +680,7 @@ func _rodar() -> void:
 	g._aplicar_personagem()
 
 	# ---------- v4.4: rebalanceamento, criaturas, dificuldade, idioma ----------
-	ok(g.VERSAO == "v4.6.3", "versao v4.6.3")
+	ok(g.VERSAO == "v4.6.4", "versao v4.6.4")
 	ok(g.CRIATURAS_NOVAS.size() >= 16, "16 criaturas novas (12 + cao/basilisco/dragao/bruxa)")
 	var todas_texturas := true
 	for tipo_n in g.CRIATURAS_NOVAS:
@@ -1447,15 +1447,33 @@ func _rodar() -> void:
 		g._process(0.05)
 	ok(g.p_agacha < 0.05, "v462 agachar solta suave ao largar o S")
 
-	# v4.6.3: carregamento web blindado contra "unreachable" pos-deploy
+	# v4.6.4: carregamento web blindado contra "unreachable" pos-deploy
 	var shell_txt := FileAccess.get_file_as_string("res://shell.html")
-	ok(shell_txt.contains("index.pck?v=4.6.3")
+	ok(shell_txt.contains("index.pck?v=4.6.4")
 		and shell_txt.contains("aw_retry")
 		and shell_txt.contains("Recarregar"),
 		"v463 shell web: pacote versionado + retry automatico")
 	var preset_txt := FileAccess.get_file_as_string("res://export_presets.cfg")
 	ok(preset_txt.contains('custom_html_shell="res://shell.html"'),
 		"v463 export web usa o shell blindado")
+
+	# v4.6.4: base64 em pedacos de 100 chars virava concatenacao com
+	# 1000+ termos e estourava a pilha do WASM ao carregar o script
+	# na web ("unreachable" antes do titulo; nativo passava). Pedacos
+	# grandes (6000) = no maximo ~21 termos. Trava de regressao:
+	for arq_b64 in ["res://scripts/sprites_prontos.gd",
+			"res://scripts/fundos_fase.gd", "res://scripts/titulo_fundo.gd"]:
+		var txt_b64 := FileAccess.get_file_as_string(arq_b64)
+		var maior_seq := 0
+		var seq := 0
+		for linha_b64 in txt_b64.split("\n"):
+			if linha_b64.strip_edges().ends_with("+"):
+				seq += 1
+				maior_seq = maxi(maior_seq, seq)
+			else:
+				seq = 0
+		ok(maior_seq <= 30, "v464 base64 sem concatenacao profunda: "
+			+ arq_b64.get_file() + " (maior sequencia " + str(maior_seq) + ")")
 
 	# restaura o progresso real
 	g.unlocked = salvo["unlocked"]

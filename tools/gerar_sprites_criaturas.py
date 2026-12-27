@@ -254,9 +254,9 @@ def main():
                             for e, v in meta.items())
         linhas.append(f'\t"{nome}": {{"cw": {cw}, "ch": {ch}, '
                       f'"estados": {{{meta_gd}}}, "b64":')
-        for i in range(0, len(b64), 100):
-            fim = "}," if i + 100 >= len(b64) else " +"
-            linhas.append(f'\t\t"{b64[i:i+100]}"{fim}')
+        for i in range(0, len(b64), 6000):
+            fim = "}," if i + 6000 >= len(b64) else " +"
+            linhas.append(f'\t\t"{b64[i:i+6000]}"{fim}')
         print(nome, cw, ch, meta, nbytes)
     # insere antes do } final do dicionario
     idx = texto.rstrip().rfind("}")

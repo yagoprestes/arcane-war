@@ -2762,7 +2762,7 @@ def main():
     total = sum(len(b) for _, _, b in itens)
     linhas = []
     for nome, fase, b64 in itens:
-        chunks = [b64[i:i + 180] for i in range(0, len(b64), 180)]
+        chunks = [b64[i:i + 6000] for i in range(0, len(b64), 6000)]
         linhas.append('\t{"nome": "%s", "fase": %d, "b64":\n%s},' % (
             nome, fase, " +\n".join('\t\t"%s"' % ch for ch in chunks)))
     codigo = (

@@ -75,7 +75,7 @@ def main() -> None:
     dados = buf.getvalue()
     b64 = base64.b64encode(dados).decode()
     print(f"jpeg {len(dados)} bytes, base64 {len(b64)} chars")
-    linhas = [b64[i:i + 100] for i in range(0, len(b64), 100)]
+    linhas = [b64[i:i + 6000] for i in range(0, len(b64), 6000)]
     corpo = " +\n\t".join(f'"{l}"' for l in linhas)
     (RAIZ / "scripts" / "titulo_fundo.gd").write_text(
         "extends RefCounted\n"
