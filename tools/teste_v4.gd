@@ -680,7 +680,7 @@ func _rodar() -> void:
 	g._aplicar_personagem()
 
 	# ---------- v4.4: rebalanceamento, criaturas, dificuldade, idioma ----------
-	ok(g.VERSAO == "v4.6.2", "versao v4.6.2")
+	ok(g.VERSAO == "v4.6.3", "versao v4.6.3")
 	ok(g.CRIATURAS_NOVAS.size() >= 16, "16 criaturas novas (12 + cao/basilisco/dragao/bruxa)")
 	var todas_texturas := true
 	for tipo_n in g.CRIATURAS_NOVAS:
@@ -1446,6 +1446,16 @@ func _rodar() -> void:
 	for passo_a in 40:
 		g._process(0.05)
 	ok(g.p_agacha < 0.05, "v462 agachar solta suave ao largar o S")
+
+	# v4.6.3: carregamento web blindado contra "unreachable" pos-deploy
+	var shell_txt := FileAccess.get_file_as_string("res://shell.html")
+	ok(shell_txt.contains("index.pck?v=4.6.3")
+		and shell_txt.contains("aw_retry")
+		and shell_txt.contains("Recarregar"),
+		"v463 shell web: pacote versionado + retry automatico")
+	var preset_txt := FileAccess.get_file_as_string("res://export_presets.cfg")
+	ok(preset_txt.contains('custom_html_shell="res://shell.html"'),
+		"v463 export web usa o shell blindado")
 
 	# restaura o progresso real
 	g.unlocked = salvo["unlocked"]

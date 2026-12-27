@@ -40,6 +40,18 @@ a anterior; **estrelas** (1 a 3 por fase), **recordes** de pontos e tempo,
 **desafio opcional** e **segredo** de cada fase ficam salvos — motivo pra
 rejogar. A lista completa dos 76 chefes vive em `scripts/level_data.gd`.
 
+## O que tem de novo (v4.6.3) — correção do erro "unreachable" ao abrir
+
+- Logo após a publicação da v4.6.2, o jogo podia abrir na tela do
+  motor com o erro **"unreachable"**: o navegador misturava arquivos
+  em cache com o pacote novo (ou baixava o pacote no meio da
+  publicação) e o motor abortava antes do título.
+- Correção no carregamento web (`shell.html`): o pacote é pedido com
+  a versão na URL (`index.pck?v=4.6.3`), e se o carregamento falhar
+  mesmo assim, a página **tenta de novo sozinha uma vez**, furando o
+  cache; se falhar outra vez, mostra aviso em português com botão
+  **Recarregar**, em vez do erro cru.
+
 ## O que tem de novo (v4.6.2) — montaria, agachar e sprite em todas as criaturas
 
 - **Montaria corrigida**: o personagem agora **senta** no hipogrifo
