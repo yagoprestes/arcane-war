@@ -40,6 +40,33 @@ a anterior; **estrelas** (1 a 3 por fase), **recordes** de pontos e tempo,
 **desafio opcional** e **segredo** de cada fase ficam salvos — motivo pra
 rejogar. A lista completa dos 76 chefes vive em `scripts/level_data.gd`.
 
+## O que tem de novo (v4.6.0) — sprites prontos gratuitos (CC0)
+
+Mudança de estratégia: personagem e inimigos principais deixam de ser
+desenho/overlay em código e passam a ser **sprites prontos animados**
+de site gratuito, com licença livre para uso comercial:
+
+- **Fonte**: packs CC0 do **LuizMelo** no itch.io (Wizard Pack,
+  Evil Wizard 1/2/3, Monsters Creatures Fantasy 1/2, Fantasy Warrior,
+  Hero Knight). Créditos, URLs e licenças em
+  `docs/CREDITOS-SPRITES.md`; crédito também na tela de Coleção.
+- **Personagem principal**: modelos 1–4 = mago animado, 5–8 = maga
+  animada, 4 cores cada (recolorização por matiz). Parado, correndo,
+  pulando, caindo, atacando e apanhando com animação de verdade,
+  rosto limpo — acabou a mancha do overlay de expressão na prévia.
+- **Inimigos com sprite pronto**: morcego, cavaleiro, esqueleto,
+  cultista, bruxa do mercado/voadora, armadura oca, coruja/livro/
+  águia (olho voador), espantalho (cogumelo) e lobo (goblin), além
+  dos chefes cavaleiro/guardião/feiticeiro. Aranha, fantasma, cão de
+  três cabeças, basilisco, dragão, homem-peixe, polvo, demônio de
+  fogo, yeti, escorpião, golem de lava e peixe menor seguem em
+  desenho em código nesta fatia (sem pack gratuito coerente achado).
+- **Fluidez**: 1 desenho de textura por entidade; bench Xvfb sem GPU
+  comparativo na mesma faixa da v4.5.2 (combate ~34,5 ms/frame,
+  chefão ~34,7 ms/frame). Atlas novos: ~189 KB de PNG em base64
+  (`scripts/sprites_prontos.gd`, gerado por
+  `tools/gerar_sprites_prontos.py`).
+
 ## O que tem de novo (v4.5.2) — começo leve, modal de verdade e mão natural
 
 Correção da v4.5.1 a partir do teste jogado:

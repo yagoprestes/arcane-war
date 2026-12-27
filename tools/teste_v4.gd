@@ -680,7 +680,7 @@ func _rodar() -> void:
 	g._aplicar_personagem()
 
 	# ---------- v4.4: rebalanceamento, criaturas, dificuldade, idioma ----------
-	ok(g.VERSAO == "v4.5.2", "versao v4.5.2")
+	ok(g.VERSAO == "v4.6.0", "versao v4.6.0")
 	ok(g.CRIATURAS_NOVAS.size() >= 16, "16 criaturas novas (12 + cao/basilisco/dragao/bruxa)")
 	var todas_texturas := true
 	for tipo_n in g.CRIATURAS_NOVAS:
@@ -1401,6 +1401,22 @@ func _rodar() -> void:
 		g._process(0.05)
 	ok(g.braco_blend < 0.05, "v452 mao desce sozinha depois de atirar")
 	g.modo_testador = false
+
+	# v4.6.0: sprites prontos CC0 carregam e mapeiam
+	var SpritesProntosT = load("res://scripts/sprites_prontos.gd")
+	ok(SpritesProntosT.DADOS.size() == 18, "v46 18 atlas de sprite pronto")
+	var atlas_ok := true
+	for nome_spr in SpritesProntosT.DADOS:
+		var img_spr := Image.new()
+		if img_spr.load_png_from_buffer(Marshalls.base64_to_raw(
+				str(SpritesProntosT.DADOS[nome_spr]["b64"]))) != OK:
+			atlas_ok = false
+	ok(atlas_ok, "v46 todos os atlas decodificam")
+	ok(g._tex_pronto("mago1") != null and g._tex_pronto("maga2") != null,
+		"v46 textura do personagem carrega")
+	ok(g.SPRITE_INIMIGO.get("esqueleto", "") == "esqueleto"
+		and g.SPRITE_INIMIGO.get("bat", "") == "morcego",
+		"v46 inimigos mapeados para sprite pronto")
 
 	# restaura o progresso real
 	g.unlocked = salvo["unlocked"]

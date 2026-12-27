@@ -21,6 +21,7 @@ const ModelosFoto = preload("res://scripts/modelos_foto.gd")
 const FundosFase = preload("res://scripts/fundos_fase.gd")
 const InimigosArte = preload("res://scripts/inimigos_arte.gd")
 const TituloFundo = preload("res://scripts/titulo_fundo.gd")
+const SpritesProntos = preload("res://scripts/sprites_prontos.gd")
 
 const VIEW_W := 1152.0
 const VIEW_H := 648.0
@@ -28,7 +29,7 @@ const WORLD_W := 4400.0 # largura padrao; cada fase define a sua
 const GROUND_Y := 540.0
 const GRAVITY := 1900.0
 const SAVE_PATH := "user://arcane_war_save.cfg"
-const VERSAO := "v4.5.2"
+const VERSAO := "v4.6.0"
 # Paleta reservada (estudo de pixel art): vermelho = perigo, dourado =
 # recompensa/selecao, ciano = interativo/cristal, verde = cura.
 const COR_PERIGO := Color(1.0, 0.16, 0.24)
@@ -1064,59 +1065,85 @@ func _desenhar_camada(t: Texture2D, pes: Vector2, altura: float,
 		false, modulate)
 	draw_set_transform(shake_off, 0, Vector2.ONE)
 
+
+# ---------------- v4.6.0: sprites prontos CC0 (LuizMelo) ----------------
+# Personagem e inimigos principais sao textura animada pronta:
+# 1 desenho por entidade, rosto limpo, sem overlay de expressao.
+# Creditos/licencas: docs/CREDITOS-SPRITES.md
+var _tex_prontos := {}
+const SPRITE_INIMIGO := {"knight": "cavaleiro", "bat": "morcego",
+	"esqueleto": "esqueleto", "cultista": "maga_ma",
+	"bruxa_mercado": "mago_mau1", "bruxa_voadora": "mago_mau1",
+	"armadura_oca": "guerreiro", "coruja_eclipse": "olho",
+	"livro_voador": "olho", "aguia_gelo": "olho",
+	"espantalho": "cogumelo", "lobo_musgo": "goblin"}
+
+func _tex_pronto(nome: String) -> Texture2D:
+	if _tex_prontos.has(nome):
+		return _tex_prontos[nome]
+	var d: Dictionary = SpritesProntos.DADOS.get(nome, {})
+	if d.is_empty():
+		_tex_prontos[nome] = null
+		return null
+	var img := Image.new()
+	img.load_png_from_buffer(Marshalls.base64_to_raw(str(d["b64"])))
+	var t := ImageTexture.create_from_image(img)
+	_tex_prontos[nome] = t
+	return t
+
+func _draw_sprite_pronto(nome: String, estado: String, t_anim: float,
+		pes: Vector2, altura: float, facing: int,
+		modulate: Color = Color.WHITE, rot: float = 0.0) -> bool:
+	var d: Dictionary = SpritesProntos.DADOS.get(nome, {})
+	if d.is_empty():
+		return false
+	var estados: Dictionary = d["estados"]
+	if not estados.has(estado):
+		estado = "idle"
+	var ini: int = int(estados[estado][0])
+	var n: int = int(estados[estado][1])
+	var fps: float = 12.0 if estado == "run" else (14.0 if estado == "attack" else 8.0)
+	var idx: int = ini + int(t_anim * fps) % maxi(n, 1)
+	var cw: float = float(d["cw"])
+	var ch: float = float(d["ch"])
+	var larg: float = altura * cw / ch
+	draw_set_transform(pes + shake_off, rot, Vector2(facing, 1))
+	draw_texture_rect_region(_tex_pronto(nome),
+		Rect2(-larg / 2.0, -altura, larg, altura),
+		Rect2(idx * cw, 0, cw, ch), modulate)
+	draw_set_transform(shake_off, 0, Vector2.ONE)
+	return true
+
 func _draw_mago_animado(pes: Vector2, altura: float, facing: int,
 		dir_mira: Vector2, expressao: String, fase_corrida: float,
 		estado_anim: String, modulate: Color = Color.WHITE,
 		sx: float = 1.0, sy: float = 1.0, rot_corpo: float = 0.0,
 		blend_braco: float = 1.0) -> void:
+	# v4.6.0: sprite pronto animado (CC0), 1 desenho, rosto limpo.
+	# Modelos 1-4 = mago, 5-8 = maga, 4 cores cada.
 	var i := clampi(int(personagem.get("modelo", 0)), 0, 7)
-	var cam := _camadas_modelo(i)
-	var meta: Dictionary = PERS_ANIM[i]
-	var larg := _largura_mago(altura)
-	var esc := altura / 154.0
-	if estado_anim == "correndo":
-		# peso: corpo sobe/desce 2x por ciclo, pe plantado sem deslizar
-		pes += Vector2(0, -absf(sin(fase_corrida)) * 3.5 * esc)
-	# sombra/contorno do corpo
-	_desenhar_camada(cam["sil"], pes + Vector2(0, 2), altura + 4.0,
-		facing, Vector2(0.5, 1.0), 0.0, Vector2.ZERO, Color.WHITE,
-		sx, sy, rot_corpo)
-	# pernas/botas alternando: passo de verdade, nao balanco do corpo
-	var s := sin(fase_corrida)
-	for lado in 2:
-		var ph := s if lado == 1 else -s
-		match estado_anim:
-			"pulando":
-				ph = 0.75 if lado == 1 else -0.5
-			"caindo":
-				ph = -0.4 if lado == 1 else 0.6
-			"voando":
-				ph = 0.35 + 0.18 * sin(time * 6.0 + lado * PI)
-			"pouso":
-				ph = 0.55 if lado == 1 else -0.55
-			"parado":
-				ph = 0.04 * sin(time * 2.2 + lado * PI)
-		var pivo := Vector2(float(meta["split"]) + (-0.08 if lado == 0 else 0.08),
-			float(meta["bota"]))
-		var theta := -facing * ph * 0.50
-		var desloc := Vector2(facing * ph * 13.0 * esc,
-			-maxf(0.0, ph) * 10.0 * esc)
-		_desenhar_camada(cam["perna" + str(lado)], pes, altura, facing,
-			pivo, theta, desloc, modulate, sx, sy, rot_corpo)
-	# corpo inteiro numa textura so (v4.5.1: as 10 fatias verticais da
-	# v4.5.0 cisalhavam chapeu/cabeca/capa e custavam 10 desenhos)
-	_desenhar_camada(cam["corpo"], pes, altura, facing, Vector2(0.5, 1.0),
-		0.0, Vector2.ZERO, modulate, sx, sy, rot_corpo)
-	# braco+varinha girando no ombro seguindo a mira (+ recuo do tiro)
-	var recuo := 0.10 * clampf(recuo_t / 0.16, 0.0, 1.0)
-	var theta_braco := facing * (_angulo_original_braco(i)
-		- _angulo_braco(dir_mira, blend_braco) + recuo)
-	if estado_anim == "correndo" and tiro_t <= 0.0:
-		# balanco do braco maior com a mao baixa (corrida natural)
-		theta_braco += facing * sin(fase_corrida) * lerpf(0.20, 0.09, blend_braco)
-	_desenhar_camada(cam["braco"], pes, altura, facing, meta["ombro"],
-		theta_braco, Vector2.ZERO, modulate, sx, sy, rot_corpo)
-	_draw_expressao(pes, altura, facing, expressao, dir_mira, esc)
+	var nome: String = ("mago%d" % (i + 1)) if i < 4 else ("maga%d" % (i - 3))
+	var estado := "idle"
+	if expressao in ["dor", "morte"]:
+		estado = "hit"
+	elif estado_anim == "correndo":
+		estado = "run"
+	elif estado_anim == "pulando":
+		estado = "jump"
+	elif estado_anim == "caindo":
+		estado = "fall"
+	elif estado_anim == "voando":
+		estado = "attack" if blend_braco > 0.5 else "idle"
+	if expressao == "esforco" or (blend_braco > 0.5 and tiro_t > 0.0):
+		estado = "attack"
+	var t_anim: float = time
+	if estado == "run":
+		t_anim = fase_corrida / 6.0
+	# o personagem ocupa ~60% da celula (cajado/efeito no resto):
+	# escala para o corpo ter a altura pedida
+	var fator: float = 1.5 if i < 4 else 1.35
+	_draw_sprite_pronto(nome, estado, t_anim, pes, altura * sy * fator,
+		facing, modulate, rot_corpo)
 
 func _draw_expressao(pes: Vector2, altura: float, facing: int,
 		expressao: String, dir_mira: Vector2, esc: float) -> void:
@@ -1435,10 +1462,11 @@ func _idioma_card_rect(i: int) -> Rect2:
 # na textura gerada (_aplicar_personagem); fica so esta, na mao, e
 # TODO projetil nasce na ponta/gema dela.
 func _gema_foto(dir: Vector2 = Vector2.ZERO) -> Vector2:
-	# gema da varinha da foto GIRADA com o braco para a mira: a magia
-	# nasce exatamente na gema em qualquer angulo (frente/cima/baixo)
+	# v4.6.0: magia nasce na ponta do cajado do sprite pronto,
+	# deslocada na direcao da mira a partir do peito do personagem
 	var d: Vector2 = dir if dir.length() > 0.01 else _direcao_mira()
-	return _ombro_mundo() + _vetor_ombro_gema(d)
+	var peito: Vector2 = p_pos + Vector2(0, -102)
+	return peito + Vector2(d.x * 46.0, d.y * 34.0)
 
 func _mao_varinha() -> Vector2:
 	return _gema_foto()
@@ -5465,6 +5493,7 @@ func _draw_colecao() -> void:
 	_center_text("Estrelas " + str(total_stars) + "/228 · Segredos " + str(total_seg) \
 		+ "/76 · Desafios " + str(total_des) + "/76 · Cristais " + str(total_crystals) \
 		+ " · Fases " + str(unlocked + 1) + "/76", 20, Color(0.8, 0.95, 1), -214)
+	_center_text("Sprites: LuizMelo (itch.io) · CC0", 15, COR_TEXTO_FRACO, 268)
 	for m in 6:
 		var ini: int = Levels.inicio_do_mundo(m)
 		var fim: int = Levels.marco_do_mundo(m)
@@ -5889,13 +5918,6 @@ func _draw_criar() -> void:
 	var ponta_p := ombro_p + vet_p.rotated(
 		_angulo_original_braco(clampi(int(personagem.get("modelo", 0)), 0, 7))
 		- _angulo_mira_braco(mira_p))
-	var gema_p := _cor_pers("gema")
-	draw_circle(ponta_p, 22.0 + pulso_p * 6.0,
-		Color(gema_p.r, gema_p.g, gema_p.b, 0.28))
-	draw_circle(ponta_p, 11.0, gema_p)
-	draw_circle(ponta_p + Vector2(-3, -3), 4.0, Color.WHITE)
-	_faisca(ponta_p + Vector2(16, -18), 7.0 + pulso_p * 4.0,
-		Color(1.0, 0.92, 0.55, 0.9))
 	# placa com o nome sob a previa
 	var nome_p := _nome_mago()
 	var placa_p := Rect2(298 - maxf(110.0, _largura(nome_p, 27) / 2.0 + 34.0),
@@ -6382,12 +6404,17 @@ func _draw_world() -> void:
 				if e["flee"] > 0.0:
 					_texto("!", e["pos"] - Vector2(camera_x + 5, 150), 32, Color(1, 0.95, 0.6))
 			"bat":
-				var bater: float = 1.0 + sin(e["t"] * (26.0 if estado_e == "mergulho" else 17.0)) * 0.16
-				_sprite_criatura("bat", e["pos"] + Vector2(0, 30), 124, 74, flip, mod_e, esx * bater * float(e.get("escala", 1.0)), esy / bater * float(e.get("escala", 1.0)))
+				_draw_sprite_pronto("morcego",
+					"attack" if estado_e == "mergulho" else "run",
+					e["t"], e["pos"] + Vector2(0, 30) - Vector2(camera_x, 0),
+					92.0 * float(e.get("escala", 1.0)), -1 if flip else 1, mod_e)
 				if estado_e == "preparo":
 					_texto("!", e["pos"] - Vector2(camera_x + 5, 66), 34, COR_PERIGO)
 			"knight":
-				_sprite_criatura("knight", e["pos"], 132, 168, flip, mod_e, esx * float(e.get("escala", 1.0)), esy * float(e.get("escala", 1.0)))
+				_draw_sprite_pronto("cavaleiro",
+					"attack" if estado_e in ["preparo", "ataque", "investida"] else "run",
+					e["t"], e["pos"] - Vector2(camera_x, 0),
+					168.0 * float(e.get("escala", 1.0)), -1 if flip else 1, mod_e)
 				# pluma do elmo na cor do mundo + escudo erguido no preparo
 				var pluma: Vector2 = e["pos"] - Vector2(camera_x, 168)
 				var cor_pluma: Color = [Color(0.35, 0.9, 0.45), Color(1, 0.75, 0.3),
@@ -6441,12 +6468,27 @@ func _draw_world() -> void:
 						esy *= bater
 					elif str(e["tipo"]) == "bruxa_voadora":
 						rot_c = sin(e["t"] * 3.8) * 0.08
-					if not qualidade_leve:
-						_sprite("", pos_c + Vector2(0, 3), larg_c + 7, alt_c + 7,
-							flip, Color.WHITE, esx, esy, rot_c,
-							tex_criatura_sil.get(str(e["tipo"])))
-					_sprite("", pos_c, larg_c, alt_c, flip, mod_e, esx, esy,
-						rot_c, tex_criatura.get(str(e["tipo"])))
+					var spr_nome: String = SPRITE_INIMIGO.get(str(e["tipo"]), "")
+					if spr_nome != "":
+						var spr_estado := "run"
+						if e["hit_t"] > 0.0:
+							spr_estado = "hit"
+						elif estado_e in ["preparo", "ataque", "investida", "mergulho", "canalizando", "salto"]:
+							spr_estado = "attack"
+						elif estado_e in ["patrulha", "parado"]:
+							spr_estado = "idle"
+						var spr_fator: float = {"cogumelo": 0.55, "olho": 0.8,
+							"goblin": 0.85, "esqueleto": 0.9}.get(spr_nome, 1.15)
+						_draw_sprite_pronto(spr_nome, spr_estado, e["t"],
+							pos_c - Vector2(camera_x, 0), alt_c * spr_fator,
+							-1 if flip else 1, mod_e, rot_c)
+					else:
+						if not qualidade_leve:
+							_sprite("", pos_c + Vector2(0, 3), larg_c + 7, alt_c + 7,
+								flip, Color.WHITE, esx, esy, rot_c,
+								tex_criatura_sil.get(str(e["tipo"])))
+						_sprite("", pos_c, larg_c, alt_c, flip, mod_e, esx, esy,
+							rot_c, tex_criatura.get(str(e["tipo"])))
 					if estado_e == "preparo":
 						_texto("!", e["pos"] - Vector2(camera_x + 5, alt_c + 26),
 							36, COR_PERIGO)
@@ -6576,15 +6618,34 @@ func _draw_world() -> void:
 				sin(time * 6.0) * 0.03 if chefe_especial == "dragao" else 0.0,
 				tex_criatura.get(chefe_especial))
 		else:
-			_draw_acessorio_chefe(str(f_boss["acessorio"]), bpos, esc_b, true)
+			var spr_chefe_pre: String = {"boss_knight": "cavaleiro",
+				"boss_guardian": "guerreiro",
+				"boss_sorcerer": "mago_mau2"}.get(bs, "")
+			if spr_chefe_pre == "":
+				_draw_acessorio_chefe(str(f_boss["acessorio"]), bpos, esc_b, true)
 			# chefe usa a arte redesenhada da criatura-base (v4.5.1)
 			var base_chefe: String = {"boss_spider": "spider",
 				"boss_knight": "knight", "boss_guardian": "armadura_oca",
 				"boss_sorcerer": "cultista", "boss_serpent": "basilisco",
 				"boss_nyxaroth": "demonio_fogo"}.get(bs, "knight")
-			_sprite_criatura(base_chefe, bpos, 392 * esc_b, 292 * esc_b,
-				boss["dir"] < 0, bflash, bsx, bsy)
-			_draw_acessorio_chefe(str(f_boss["acessorio"]), bpos, esc_b, false)
+			var spr_chefe: String = {"knight": "cavaleiro",
+				"armadura_oca": "guerreiro", "cultista": "mago_mau2"}.get(base_chefe, "")
+			if spr_chefe != "":
+				var spr_estado_b := "idle"
+				if boss_active and boss["fase"] in ["telegrafo", "ataque"]:
+					spr_estado_b = "attack"
+				elif boss_active and boss["fase"] == "persegue":
+					spr_estado_b = "run"
+				elif boss["hit_t"] > 0.0:
+					spr_estado_b = "hit"
+				_draw_sprite_pronto(spr_chefe, spr_estado_b, time,
+					bpos - Vector2(camera_x, 0), 292.0 * esc_b,
+					-1 if boss["dir"] < 0 else 1, bflash)
+			else:
+				_sprite_criatura(base_chefe, bpos, 392 * esc_b, 292 * esc_b,
+					boss["dir"] < 0, bflash, bsx, bsy)
+			if spr_chefe == "":
+				_draw_acessorio_chefe(str(f_boss["acessorio"]), bpos, esc_b, false)
 		if boss_active and bool(boss.get("escudo", false)) \
 				and str(boss.get("fase", "")) == "persegue":
 			# escudo erguido na frente: postura de bloqueio legivel.
