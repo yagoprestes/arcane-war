@@ -237,12 +237,15 @@ func _rodar() -> void:
 	ok(float(fant["slow"]) > 0.0 and float(fant["flee"]) <= 3.0,
 		"gelo deixa lento mas nao espanta/congela fantasma")
 
-	# onda roteirizada por gatilho
-	g.start_game(0)
+	# onda roteirizada por gatilho (fase 7: a fase 1 nao tem onda, v4.5.2)
+	g.modo_testador = true
+	g.start_game(6)
 	var inimigos_antes: int = g.enemies.size()
 	g.p_pos = Vector2(float(g.ondas[0]["gatilho"]) + 10.0, 540)
 	g._update_player(0.016)
 	ok(g.enemies.size() > inimigos_antes, "onda surge ao cruzar o gatilho (sem trava)")
+	g.modo_testador = false
+	g.start_game(0)
 
 	# ghost damage
 	g.p_hp = 50.0
@@ -677,7 +680,7 @@ func _rodar() -> void:
 	g._aplicar_personagem()
 
 	# ---------- v4.4: rebalanceamento, criaturas, dificuldade, idioma ----------
-	ok(g.VERSAO == "v4.5.1", "versao v4.5.1")
+	ok(g.VERSAO == "v4.5.2", "versao v4.5.2")
 	ok(g.CRIATURAS_NOVAS.size() >= 16, "16 criaturas novas (12 + cao/basilisco/dragao/bruxa)")
 	var todas_texturas := true
 	for tipo_n in g.CRIATURAS_NOVAS:
@@ -1329,6 +1332,75 @@ func _rodar() -> void:
 		if g.tex_criatura.get(str(tipo_a)) == null:
 			arte_ok = false
 	ok(arte_ok, "v451 arte nova de todos os inimigos (" + str(g.CRIATURAS.size()) + " tipos)")
+
+	# ---- v4.5.2: pressao inicial, modal INICIAR, mao baixa ----
+	# curva facil->dificil: totais crescentes e fase 1 ensinando
+	var totais_inicio: Array = []
+	var pressao_ok := true
+	for fi in 6:
+		g.modo_testador = true
+		g.start_game(fi)
+		var n_ondas_fi := 0
+		for o_fi in g.ondas:
+			n_ondas_fi += int(o_fi["quantos"])
+			if bool(o_fi.get("dois_lados", false)):
+				pressao_ok = false # sem emboscada dos dois lados no comeco
+		totais_inicio.append(g.enemies.size() + n_ondas_fi)
+		for e_fi in g.enemies:
+			if bool(e_fi.get("elite", false)) or bool(e_fi.get("mini_chefe", false)):
+				pressao_ok = false
+	ok(totais_inicio[0] <= 6, "v452 fase 1 poucos bichos (" + str(totais_inicio[0]) + ")")
+	ok(totais_inicio[0] < totais_inicio[2] and totais_inicio[2] < totais_inicio[5],
+		"v452 curva facil->dificil " + str(totais_inicio))
+	ok(pressao_ok, "v452 fases 1-6 sem elite/mini/emboscada dos dois lados")
+	g.start_game(0)
+	ok(g.ondas.is_empty(), "v452 fase 1 sem onda roteirizada")
+	# modal INICIAR: seletor atras nao responde a clique/roda/tecla/hover
+	g.state = "select"
+	g.select_mundo = 0
+	g.modo_testador = true
+	g.select_foco = 2
+	g.select_confirm = true
+	g.touch_mode = false
+	g._tap(g._mission_card_rect(4).get_center())
+	ok(g.select_confirm and g.select_foco == 2 and g.state == "select",
+		"v452 modal: clique na carta atras nao troca de fase")
+	g._tap(Vector2(80, 600))
+	ok(g.select_confirm and g.select_foco == 2,
+		"v452 modal: clique fora nao fecha nem trava")
+	g._mudar_mundo(1)
+	g._mudar_foco(1)
+	ok(g.select_mundo == 0 and g.select_foco == 2,
+		"v452 modal: roda/setas nao mexem no seletor atras")
+	var ev_seta := InputEventKey.new()
+	ev_seta.keycode = KEY_RIGHT
+	ev_seta.pressed = true
+	g._input(ev_seta)
+	ok(g.select_confirm and g.select_foco == 2,
+		"v452 modal: tecla de seta nao troca a carta")
+	g._draw_select()
+	ok(g.select_foco == 2, "v452 modal: hover do mouse nao troca o foco atras")
+	g._tap(g._iniciar_rect().get_center())
+	ok(g.state == "play" and g.mission_idx == 2,
+		"v452 modal: INICIAR entra na fase escolhida")
+	# mao baixa em repouso, levanta mirando/atirando, desce sozinha
+	g.start_game(0)
+	g.braco_mira_t = 0.0
+	g.braco_blend = 0.0
+	g.tiro_t = 0.0
+	ok(g._angulo_braco(Vector2(1, -0.6).normalized(), 0.0) < -0.7,
+		"v452 mao baixa em repouso mesmo com mira alta")
+	ok(g._angulo_braco(Vector2(1, -0.6).normalized(), 1.0) > 0.4,
+		"v452 mao levanta na mira ao atirar")
+	g._shoot(Vector2.RIGHT)
+	ok(g.braco_mira_t > 0.9 and g.braco_blend > 0.8,
+		"v452 atirar levanta a mao")
+	g.braco_mira_t = 0.0
+	g.tiro_t = 0.0
+	for passo_b in 40:
+		g._process(0.05)
+	ok(g.braco_blend < 0.05, "v452 mao desce sozinha depois de atirar")
+	g.modo_testador = false
 
 	# restaura o progresso real
 	g.unlocked = salvo["unlocked"]

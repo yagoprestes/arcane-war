@@ -40,6 +40,27 @@ a anterior; **estrelas** (1 a 3 por fase), **recordes** de pontos e tempo,
 **desafio opcional** e **segredo** de cada fase ficam salvos — motivo pra
 rejogar. A lista completa dos 76 chefes vive em `scripts/level_data.gd`.
 
+## O que tem de novo (v4.5.2) — começo leve, modal de verdade e mão natural
+
+Correção da v4.5.1 a partir do teste jogado:
+
+- **Começo fácil, apertando aos poucos**: a Fase 1 caiu de 20 para
+  **5 inimigos** no total (sem onda, sem emboscada, sem elite/mini-chefe,
+  primeiro bicho longe do início e todos espaçados, ensinando andar/
+  pular/atirar). Curva medida nas fases 1–6: **5, 9, 14, 18, 19, 28**
+  inimigos (antes: 20, 18, 45, 57, 29, 57); emboscada dos dois lados,
+  elite e mini-chefe só aparecem depois do começo do Mundo 1.
+- **Modal INICIAR de verdade**: com a tela INICIAR aberta, o seletor
+  atrás não responde mais — nem clique nas cartas, nem hover do mouse
+  (era isso que trocava a fase atrás do modal), nem roda, setas ou
+  botão de som. Fundo mais escurecido; só INICIAR/VOLTAR (ou
+  Enter/Espaço/Esc) funcionam.
+- **Mão natural**: o personagem não fica mais o tempo todo com a mão
+  levantada. Parado ou correndo sem atirar, a varinha fica baixa ao
+  lado do corpo (balançando na corrida); a mão levanta só ao mirar/
+  atirar/usar poder e desce sozinha ~1s depois — no PC e no celular
+  (sem dedo na mira, mão baixa).
+
 ## O que tem de novo (v4.5.1) — correção: personagem, fluidez, fundos e inimigos
 
 Correção da v4.5.0 a partir do teste jogado:

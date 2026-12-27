@@ -28,7 +28,7 @@ const WORLD_W := 4400.0 # largura padrao; cada fase define a sua
 const GROUND_Y := 540.0
 const GRAVITY := 1900.0
 const SAVE_PATH := "user://arcane_war_save.cfg"
-const VERSAO := "v4.5.1"
+const VERSAO := "v4.5.2"
 # Paleta reservada (estudo de pixel art): vermelho = perigo, dourado =
 # recompensa/selecao, ciano = interativo/cristal, verde = cura.
 const COR_PERIGO := Color(1.0, 0.16, 0.24)
@@ -181,6 +181,8 @@ var expr_tipo := ""
 var tiro_t := 0.0
 var tiro_buffer_t := 0.0 # buffer de tiro (fluidez)
 var recuo_t := 0.0
+var braco_mira_t := 0.0 # tempo com a mao levantada mirando (v4.5.2)
+var braco_blend := 0.0 # 0 = mao baixa natural, 1 = mirando
 var pouso_t := 0.0
 var _camadas_modelos := {}
 var _tex_fundos_fase := {}
@@ -978,11 +980,19 @@ func _angulo_original_braco(i: int) -> float:
 	var dy: float = (float(meta["gema"].y) - float(meta["ombro"].y)) * float(d["h"])
 	return atan2(-dy, dx)
 
+const ANGULO_BRACO_REPOUSO := -0.88 # mao baixa, varinha ao lado do corpo
+
 func _angulo_mira_braco(dir: Vector2) -> float:
 	# angulo para cima que o braco deve apontar, com limite anatomico
 	if dir.length() < 0.01:
 		return 0.0
 	return clampf(atan2(-dir.y, absf(dir.x)), -1.0, 1.25)
+
+func _angulo_braco(dir: Vector2, blend: float = -1.0) -> float:
+	# mistura repouso (mao baixa) -> mira conforme braco_blend (v4.5.2:
+	# o personagem nao fica o tempo todo com a mao levantada)
+	var b: float = braco_blend if blend < 0.0 else blend
+	return lerpf(ANGULO_BRACO_REPOUSO, _angulo_mira_braco(dir), clampf(b, 0.0, 1.0))
 
 func _vetor_ombro_gema(dir: Vector2, altura: float = 154.0) -> Vector2:
 	# vetor ombro->gema ja girado para a mira (magia nasce na gema)
@@ -994,7 +1004,7 @@ func _vetor_ombro_gema(dir: Vector2, altura: float = 154.0) -> Vector2:
 		(float(meta["gema"].y) - float(meta["ombro"].y)) * altura)
 	v.x *= p_facing
 	var theta := p_facing * (_angulo_original_braco(i)
-		- _angulo_mira_braco(dir))
+		- _angulo_braco(dir))
 	return v.rotated(theta)
 
 func _ombro_mundo(altura: float = 154.0) -> Vector2:
@@ -1057,7 +1067,8 @@ func _desenhar_camada(t: Texture2D, pes: Vector2, altura: float,
 func _draw_mago_animado(pes: Vector2, altura: float, facing: int,
 		dir_mira: Vector2, expressao: String, fase_corrida: float,
 		estado_anim: String, modulate: Color = Color.WHITE,
-		sx: float = 1.0, sy: float = 1.0, rot_corpo: float = 0.0) -> void:
+		sx: float = 1.0, sy: float = 1.0, rot_corpo: float = 0.0,
+		blend_braco: float = 1.0) -> void:
 	var i := clampi(int(personagem.get("modelo", 0)), 0, 7)
 	var cam := _camadas_modelo(i)
 	var meta: Dictionary = PERS_ANIM[i]
@@ -1099,9 +1110,10 @@ func _draw_mago_animado(pes: Vector2, altura: float, facing: int,
 	# braco+varinha girando no ombro seguindo a mira (+ recuo do tiro)
 	var recuo := 0.10 * clampf(recuo_t / 0.16, 0.0, 1.0)
 	var theta_braco := facing * (_angulo_original_braco(i)
-		- _angulo_mira_braco(dir_mira) + recuo)
+		- _angulo_braco(dir_mira, blend_braco) + recuo)
 	if estado_anim == "correndo" and tiro_t <= 0.0:
-		theta_braco += facing * sin(fase_corrida) * 0.09
+		# balanco do braco maior com a mao baixa (corrida natural)
+		theta_braco += facing * sin(fase_corrida) * lerpf(0.20, 0.09, blend_braco)
 	_desenhar_camada(cam["braco"], pes, altura, facing, meta["ombro"],
 		theta_braco, Vector2.ZERO, modulate, sx, sy, rot_corpo)
 	_draw_expressao(pes, altura, facing, expressao, dir_mira, esc)
@@ -1610,19 +1622,41 @@ func _build_level() -> void:
 	var mix: Array = f["inimigos"]
 	var spots: Array = tpl["inimigos"]
 	var estrutura: String = str(f.get("estrutura", "emboscada"))
-	var densidade: float = _dif("densidade") * float(f.get("pressao", 1.0))
+	# CURVA FACIL -> DIFICIL (v4.5.2, reclamacao do Hiago: "primeira
+	# fase muito bicho aparecendo"): as primeiras fases ensinam andar/
+	# pular/atirar com poucos inimigos espacados; a pressao cheia so
+	# chega no fim do Mundo 1. Fator multiplica companheiros, guardioes
+	# de plataforma, encontros extras e ondas; teto limita os iniciais.
+	var fator_inicio: float = [0.20, 0.30, 0.40, 0.50, 0.60, 0.70,
+		0.78, 0.85, 0.90, 0.95, 0.98][mission_idx] if mission_idx < 11 else 1.0
+	var teto_iniciais: int = [5, 7, 9, 12, 14, 17, 20, 23, 26, 29, 32][mission_idx] \
+		if mission_idx < 11 else 999
+	var densidade: float = _dif("densidade") * float(f.get("pressao", 1.0)) \
+		* fator_inicio
 	var rng_enc := RandomNumberGenerator.new()
 	rng_enc.seed = int(f["semente"]) + 991
 	var contador_spawn := 0
+	var x_minimo: float = 950.0 if mission_idx == 0 else 800.0 if mission_idx == 1 else 0.0
+	var ultimo_x := -9999.0
+	var dist_minima: float = 340.0 if mission_idx == 0 else 300.0 if mission_idx == 1 else 0.0
 	for i in spots.size():
 		var x := float(spots[i])
-		if x > respiro_x - 260.0:
+		if x > respiro_x - 260.0 or x < x_minimo:
 			continue
+		if contador_spawn >= teto_iniciais:
+			break
+		# no comeco, usa so parte dos pontos (inimigos espacados)
+		if mission_idx >= 2 and mission_idx < 6 and spots.size() > 4 \
+				and float(i) / float(spots.size()) > 0.45 + fator_inicio:
+			continue
+		if x - ultimo_x < dist_minima:
+			continue # comeco: um bicho de cada vez, bem espacado
+		ultimo_x = x
 		var tipo: String = mix[i % mix.size()]
 		contador_spawn += 1
 		_spawn(tipo, x, _y_do_tipo(tipo), _elite_deterministico(contador_spawn, estrutura))
 		# companheiro de encontro: pares combinados (chao + voador/atirador)
-		if rng_enc.randf() < 0.62 * densidade and x + 190.0 < respiro_x - 300.0:
+		if contador_spawn < teto_iniciais and rng_enc.randf() < 0.62 * densidade and x + 190.0 < respiro_x - 300.0:
 			var tipo2: String = mix[(i + 3) % mix.size()]
 			contador_spawn += 1
 			_spawn(tipo2, x + rng_enc.randf_range(150.0, 230.0),
@@ -1635,7 +1669,7 @@ func _build_level() -> void:
 			var xm: float = (float(spots[i]) + float(spots[i + 1])) * 0.5
 			if xm > respiro_x - 320.0 or xm < 620.0:
 				continue
-			if rng_enc.randf() < 0.85 * densidade:
+			if contador_spawn < teto_iniciais and rng_enc.randf() < 0.85 * densidade:
 				var tipo_m: String = mix[(i + 1) % mix.size()]
 				contador_spawn += 1
 				_spawn(tipo_m, xm, _y_do_tipo(tipo_m),
@@ -1649,7 +1683,7 @@ func _build_level() -> void:
 		var chance: float = 0.30
 		if estrutura in ["plataformas", "subida", "ponte"]:
 			chance = 0.62
-		if rng_enc.randf() < chance * densidade:
+		if contador_spawn < teto_iniciais and rng_enc.randf() < chance * densidade:
 			var pr: Rect2 = plats_altas_enc[i]
 			var tipo_p: String = mix[(i + 5) % mix.size()]
 			contador_spawn += 1
@@ -1671,22 +1705,29 @@ func _build_level() -> void:
 		mini_chefe_pos = Vector2(x_mini, _y_do_tipo(tipo_mini))
 		_spawn(tipo_mini, x_mini, _y_do_tipo(tipo_mini), true, true)
 	# circulo de defesa / sala de ondas opcional com recompensa (sem trava)
-	if estrutura in ["defesa", "ondas_opcional"]:
+	if estrutura in ["defesa", "ondas_opcional"] and mission_idx >= 6:
 		defesa = {"x": clampf(world_w * 0.46, 850.0, respiro_x - 700.0),
 			"ativa": false, "onda": 0, "t": 0.0, "feita": false,
 			"tipo": estrutura}
 	# ondas roteirizadas por gatilho: mais bichos, dos dois lados as vezes
 	ondas.clear()
-	for oi in tpl["ondas"].size():
+	var max_ondas: int = [0, 1, 2, 2, 3, 3][mission_idx] if mission_idx < 6 else 99
+	for oi in mini(tpl["ondas"].size(), max_ondas):
 		var o: Array = tpl["ondas"][oi]
 		var quantos: int = maxi(2, int(round(float(o[1]) * 1.6 * densidade)))
+		if mission_idx < 3:
+			quantos = mini(quantos, 2)
+		elif mission_idx < 6:
+			quantos = mini(quantos, 3)
 		ondas.append({"gatilho": float(o[0]), "quantos": quantos,
 			"dx": float(o[2]), "feita": false,
-			"dois_lados": estrutura == "emboscada" or oi == 1})
-	if fator_longa > 1.0:
+			# emboscada dos dois lados so depois do comeco do jogo
+			"dois_lados": mission_idx >= 6 \
+				and (estrutura == "emboscada" or oi == 1)})
+	if fator_longa > 1.0 and mission_idx >= 4:
 		ondas.append({"gatilho": world_w * 0.62,
 			"quantos": maxi(2, int(round(3.0 * densidade))),
-			"dx": 520.0, "feita": false, "dois_lados": true})
+			"dx": 520.0, "feita": false, "dois_lados": mission_idx >= 6})
 	# zonas do elemento do mundo (posicoes deterministicas sobre o chao)
 	zonas.clear()
 	var elemento: String = f["elemento"]
@@ -1846,8 +1887,8 @@ func _y_do_tipo(tipo: String) -> float:
 	return GROUND_Y
 
 func _elite_deterministico(n: int, estrutura: String) -> bool:
-	if mission_idx < 4:
-		return false # comeco do jogo ensina: nada de elite na fase 1-4
+	if mission_idx < 6:
+		return false # comeco do jogo ensina: nada de elite nas fases 1-6
 	# elite ocasional e previsivel: ~1 a cada 6, mais na cacada/dificil
 	var passo := 6
 	if estrutura == "cacada":
@@ -2161,7 +2202,7 @@ func _input(event: InputEvent) -> void:
 			elif k == KEY_ESCAPE:
 				state = "title"
 			return
-		if state in ["title", "select"]:
+		if state in ["title", "select"] and not (state == "select" and select_confirm):
 			if k == KEY_F9:
 				_alternar_testador()
 				return
@@ -2265,9 +2306,11 @@ func _input(event: InputEvent) -> void:
 			_cycle_power(-1)
 		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN and state == "play":
 			_cycle_power(1)
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP and state == "select":
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP and state == "select" \
+				and not select_confirm:
 			_mudar_mundo(-1)
-		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN and state == "select":
+		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN and state == "select" \
+				and not select_confirm:
 			_mudar_mundo(1)
 		if event.button_index == MOUSE_BUTTON_LEFT and not touch_mode:
 			_tap(get_global_mouse_position())
@@ -2279,6 +2322,8 @@ func _input(event: InputEvent) -> void:
 		_handle_drag(event)
 
 func _mudar_mundo(dir: int) -> void:
+	if select_confirm:
+		return # modal INICIAR aberto: seletor atras nao responde
 	select_mundo = clampi(select_mundo + dir, 0, 5)
 	_som_mundo(select_mundo) # tela de selecao: pode gerar o tema aqui
 	_som_extra("selecao")
@@ -2290,6 +2335,8 @@ func _mudar_mundo(dir: int) -> void:
 	som.tocar("clique", 1.1, -6.0)
 
 func _mudar_foco(dir: int) -> void:
+	if select_confirm:
+		return # modal INICIAR aberto: seletor atras nao responde
 	var ini: int = Levels.inicio_do_mundo(select_mundo)
 	var fim: int = Levels.marco_do_mundo(select_mundo)
 	select_foco = clampi(select_foco + dir, ini, fim)
@@ -2338,7 +2385,8 @@ func _opcao_linha_rect(i: int) -> Rect2:
 
 func _tap(m: Vector2) -> void:
 	# clique/toque em menus e botoes (coordenadas de tela)
-	if _mute_rect().has_point(m) and state in ["title", "play", "pause", "select"]:
+	if _mute_rect().has_point(m) and state in ["title", "play", "pause", "select"] \
+			and not (state == "select" and select_confirm):
 		som.alternar_mudo()
 		_save()
 		return
@@ -2680,6 +2728,7 @@ func _handle_drag(event: InputEventScreenDrag) -> void:
 		if d2.length() > 16.0:
 			touch_aim = d2.normalized()
 			touch_firing = d2.length() > 26.0
+			braco_mira_t = 1.0 # dedo na mira: mao levantada
 		else:
 			touch_firing = false
 
@@ -2692,6 +2741,12 @@ func _process(delta: float) -> void:
 	tiro_t = maxf(0.0, tiro_t - delta)
 	tiro_buffer_t = maxf(0.0, tiro_buffer_t - delta)
 	recuo_t = maxf(0.0, recuo_t - delta)
+	# mao levantada so mirando/atirando: ~1s depois do ultimo tiro ela
+	# desce sozinha para a pose natural (PC e celular)
+	braco_mira_t = maxf(0.0, braco_mira_t - delta)
+	var alvo_braco := 1.0 if braco_mira_t > 0.0 or tiro_t > 0.0 else 0.0
+	var vel_braco := 14.0 if alvo_braco > braco_blend else 3.2
+	braco_blend = move_toward(braco_blend, alvo_braco, vel_braco * delta)
 	pouso_t = maxf(0.0, pouso_t - delta)
 	dash_cd = maxf(0.0, dash_cd - delta)
 	dash_t = maxf(0.0, dash_t - delta)
@@ -3138,7 +3193,7 @@ func _update_player(delta: float) -> void:
 						80.0, respiro_x - 200.0)
 					if absf(sx - p_pos.x) < 360.0:
 						sx = clampf(p_pos.x + lado * 430.0, 80.0, respiro_x - 200.0)
-					_spawn(tipo_o, sx, _y_do_tipo(tipo_o), k == int(o["quantos"]) - 1 and int(o["quantos"]) >= 4)
+					_spawn(tipo_o, sx, _y_do_tipo(tipo_o), mission_idx >= 6 and k == int(o["quantos"]) - 1 and int(o["quantos"]) >= 4)
 					_burst(Vector2(sx, GROUND_Y - 50), Color(0.75, 0.6, 1), 12, 220.0)
 				_som_intensidade(1)
 				_popup(p_pos + Vector2(0, -215), "EMBOSCADA!", Color(1, 0.6, 0.5), 36)
@@ -3171,11 +3226,15 @@ func _update_player(delta: float) -> void:
 		portal_pos = portal_destino + Vector2(-70, 0) \
 			if portal_destino.y >= GROUND_Y - 4.0 else portal_destino + Vector2(0, 0)
 		portal_destino = volta + Vector2(-120, 0)
-	# corpo acompanha a mira: a varinha fica na frente, nunca no rosto
+	# corpo acompanha a mira so com a mao levantada (mirando/atirando);
+	# correndo sem atirar, encara a direcao do movimento (v4.5.2)
 	if state == "play":
-		var mira_agora := _direcao_mira()
-		if absf(mira_agora.x) > 0.25:
-			p_facing = 1 if mira_agora.x > 0.0 else -1
+		if braco_mira_t > 0.0 or tiro_t > 0.0:
+			var mira_agora := _direcao_mira()
+			if absf(mira_agora.x) > 0.25:
+				p_facing = 1 if mira_agora.x > 0.0 else -1
+		elif absf(p_vel.x) > 30.0:
+			p_facing = 1 if p_vel.x > 0.0 else -1
 	# atirar (com buffer: clicar um instante antes da recarga acabar
 	# ainda atira assim que der - sem tiro "engolido")
 	if not p_crouch:
@@ -3189,6 +3248,7 @@ func _update_player(delta: float) -> void:
 				and not _pause_rect().has_point(mouse_b)) or Input.is_key_pressed(KEY_J)
 		if quer_tiro:
 			tiro_buffer_t = 0.16
+			braco_mira_t = 1.0 # mirando/atirando: mao levanta
 	if p_shoot_cd <= 0.0 and not p_crouch and tiro_buffer_t > 0.0:
 		tiro_buffer_t = 0.0
 		if touch_mode:
@@ -3248,6 +3308,8 @@ func _shoot(dir: Vector2) -> void:
 		p_shoot_cd = 0.3
 		return
 	p_shoot_cd = pw["cd"]
+	braco_mira_t = 1.0
+	braco_blend = maxf(braco_blend, 0.85) # tiro sai com a mao ja na mira
 	tiro_t = 0.34 if pw["id"] == "nova" else 0.20 # sobrancelha de esforco
 	recuo_t = 0.16 # recuo do braco/varinha ao atirar
 	cam_kick = -dir * 3.0
@@ -5170,7 +5232,7 @@ func _draw_select() -> void:
 	# setas de mundo em placas medievais
 	for dir_seta in [-1, 1]:
 		var sr := _mundo_seta_rect(dir_seta)
-		var hover_s: bool = sr.has_point(get_global_mouse_position()) and not touch_mode
+		var hover_s: bool = sr.has_point(get_global_mouse_position()) and not touch_mode and not select_confirm
 		draw_rect(sr, Color(0.16, 0.14, 0.38, 0.97) if hover_s
 			else Color(0.09, 0.09, 0.26, 0.96))
 		_moldura_dourada(sr)
@@ -5196,8 +5258,9 @@ func _draw_select() -> void:
 	_draw_star(placa_resumo.position + Vector2(20, 15), 9.0, true)
 	_texto(resumo, Vector2((VIEW_W - _largura(resumo, 19)) / 2.0 + 10, 95), 19,
 		Color(0.88, 0.93, 1))
-	# foco pelo mouse
-	if not touch_mode:
+	# foco pelo mouse (nunca com o modal INICIAR aberto: o seletor
+	# atras nao pode trocar de fase enquanto o jogador mira no botao)
+	if not touch_mode and not select_confirm:
 		for pos in quantas:
 			if _mission_card_rect(pos).has_point(get_global_mouse_position()):
 				select_foco = ini + pos
@@ -5327,7 +5390,7 @@ func _draw_select() -> void:
 	if select_confirm:
 		# tela INICIAR: fundo grande da fase atras, placa com nome/
 		# chefao e botao grande (Enter/Espaco inicia, Esc volta)
-		draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.02, 0.02, 0.08, 0.55))
+		draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.02, 0.02, 0.08, 0.74))
 		var placa_c := Rect2(276, 150, 600, 430)
 		draw_rect(placa_c, Color(0.08, 0.07, 0.22, 0.97))
 		draw_rect(Rect2(placa_c.position, Vector2(placa_c.size.x, 90)),
@@ -6595,7 +6658,8 @@ func _draw_world() -> void:
 			_expressao_atual(), run_phase, _estado_animacao(),
 			Color(0.75, 0.80, 0.92) if petrificado_t > 0.0 else Color.WHITE,
 			1.0 + 0.15 * p_squash, (1.0 - 0.15 * p_squash) * respira,
-			vassoura_inclina * 0.55 if flying > 0.0 else inclina)
+			vassoura_inclina * 0.55 if flying > 0.0 else inclina,
+			1.0 if flying > 0.0 else braco_blend)
 		# a varinha da FOTO e a unica varinha; brilho da gema por cima
 		var ponta_v: Vector2 = _gema_foto(mira_j) - Vector2(camera_x, 0) + (pp - p_pos)
 		# gema da varinha: nucleo na cor do personagem, halo na cor do
