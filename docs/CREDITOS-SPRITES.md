@@ -1,4 +1,4 @@
-# Créditos dos sprites prontos (v4.6.0)
+# Créditos dos sprites prontos (v4.6.2)
 
 A partir da v4.6.0, o personagem principal e os inimigos principais usam
 sprites prontos de sites gratuitos, todos sob **CC0 1.0 Universal**
@@ -27,7 +27,26 @@ Atlas gerados por `tools/gerar_sprites_prontos.py` →
 `scripts/sprites_prontos.gd` (recorte, quantização e recolorização;
 nenhuma arte de jogo comercial, nenhum pack de uso apenas pessoal).
 
-Ainda desenhados em código (sem pack gratuito coerente encontrado
-nesta fatia): aranha, fantasma, cão de três cabeças, basilisco,
-dragão, homem-peixe, polvo, demônio de fogo, yeti, escorpião,
-golem de lava e peixe menor.
+## v4.6.2 — sprite em TODAS as criaturas
+
+As 12 criaturas que ainda eram desenho em código ganharam sprite
+pronto gratuito (atlas por `tools/gerar_sprites_criaturas.py`).
+Nenhuma criatura do jogo é mais só desenho em código.
+
+| Criatura | Pack / autor | URL | Licença |
+|---|---|---|---|
+| Aranha | Gothicvania Swamp — ansimuz (Luis Zuno) | https://opengameart.org/node/100016 | CC0 |
+| Fantasma | Skeleton and Ghost spritesheets (Ars Notoria) — Balmer | https://opengameart.org/content/skeleton-and-ghost-spritesheets-ars-notoria | CC0 |
+| Cão de Três Cabeças | Skull Wolf — Atari Boy (cabeça duplicada em edição, CC0 permite) | https://atari-boy.itch.io/skull-wolf-pixel-art | CC0 |
+| Basilisco | Critters Enemy Pack 2 (Guardian) — Foozle / arte de Baldur (lança removida em edição) | https://foozlecc.itch.io/critters-enemy-pack-2 | CC0 |
+| Dragão | Emberwing Dragon (Fantasy Creatures Bundle) — PulsarCP | https://pulsarcp.itch.io/fantasy-creatures | CC0 1.0 (LICENSE.txt no zip; página declara arte assistida por IA) |
+| Yeti | Troll [Animated] Classic Hero Edit — Umz (recolorido para branco) | https://opengameart.org/content/troll-animated-classic-hero-edit | CC0 |
+| Homem-Peixe | 64x64 Creature Sprites (sereia com enguia) — Kiovenn | https://opengameart.org/content/64x64-creature-sprites | CC-BY 4.0 — crédito obrigatório: Kiovenn |
+| Polvo Gigante | Octopus Swim — ChickenTeddy (recolorido para roxo) | https://opengameart.org/content/octopus-swim | CC-BY 4.0 — crédito obrigatório: ChickenTeddy |
+| Demônio de Fogo | Fire Worm — LuizMelo | https://luizmelo.itch.io/fire-worm | CC0 |
+| Escorpião de Ouro | Scorpy Scorp — madameberry | https://opengameart.org/content/scorpy-scorp-side-scroller-enemy | CC0 |
+| Golem de Lava | Rune Golem magma (Fantasy Creatures Bundle) — PulsarCP | https://pulsarcp.itch.io/fantasy-creatures | CC0 1.0 (LICENSE.txt no zip; página declara arte assistida por IA) |
+| Peixe do Lago | Swimming Fish — Mepavi / You're Perfect Studio | https://opengameart.org/content/swimming-fish | CC0 |
+
+Baixados em 2026-12-26 das páginas oficiais. Packs gratuitos que
+proíbem redistribuição ou são só para uso pessoal foram descartados.

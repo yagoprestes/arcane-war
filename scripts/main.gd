@@ -29,7 +29,7 @@ const WORLD_W := 4400.0 # largura padrao; cada fase define a sua
 const GROUND_Y := 540.0
 const GRAVITY := 1900.0
 const SAVE_PATH := "user://arcane_war_save.cfg"
-const VERSAO := "v4.6.1"
+const VERSAO := "v4.6.2"
 # Paleta reservada (estudo de pixel art): vermelho = perigo, dourado =
 # recompensa/selecao, ciano = interativo/cristal, verde = cura.
 const COR_PERIGO := Color(1.0, 0.16, 0.24)
@@ -161,6 +161,7 @@ var p_invuln := 0.0
 var p_shoot_cd := 0.0
 var p_anim := 0.0
 var p_crouch := false
+var p_agacha := 0.0 # 0 em pe -> 1 agachado (transicao suave, v4.6.2)
 var p_jumps := 0 # pulos usados no ar (pulo duplo)
 var flying := 0.0
 var vassoura_inclina := 0.0 # inclinacao suave da vassoura no voo
@@ -484,7 +485,7 @@ func _ready() -> void:
 	nome_edit.visible = false
 	nome_edit.text_changed.connect(_on_nome_digitado)
 	add_child(nome_edit)
-	_gerar_texturas_criaturas()
+	# v4.6.2: criaturas todas com sprite pronto; sem gerar arte em codigo
 	_gerar_textura_moto()
 	_gerar_textura_hipogrifo()
 	_load_save()
@@ -1090,12 +1091,32 @@ func _desenhar_camada(t: Texture2D, pes: Vector2, altura: float,
 # 1 desenho por entidade, rosto limpo, sem overlay de expressao.
 # Creditos/licencas: docs/CREDITOS-SPRITES.md
 var _tex_prontos := {}
+# v4.6.2: TODAS as criaturas com sprite pronto (ordem do Hiago),
+# nenhuma so desenhada em codigo. Creditos: docs/CREDITOS-SPRITES.md
 const SPRITE_INIMIGO := {"knight": "cavaleiro", "bat": "morcego",
+	"spider": "aranha", "ghost": "fantasma",
 	"esqueleto": "esqueleto", "cultista": "maga_ma",
 	"bruxa_mercado": "mago_mau1", "bruxa_voadora": "mago_mau1",
 	"armadura_oca": "guerreiro", "coruja_eclipse": "olho",
 	"livro_voador": "olho", "aguia_gelo": "olho",
-	"espantalho": "cogumelo", "lobo_musgo": "goblin"}
+	"espantalho": "cogumelo", "lobo_musgo": "goblin",
+	"escorpiao_ouro": "escorpiao", "yeti": "yeti",
+	"cao_tres_cabecas": "cao", "basilisco": "basilisco",
+	"dragao": "dragao", "homem_peixe": "homem_peixe",
+	"polvo": "polvo", "demonio_fogo": "demonio",
+	"peixe_menor": "peixe", "golem_lava": "golem"}
+# sprites cuja arte original encara a ESQUERDA
+const SPRITE_ESQUERDA := {"cao": true, "escorpiao": true, "peixe": true,
+	"homem_peixe": true, "fantasma": true}
+const SPRITE_FATOR := {"cogumelo": 0.55, "olho": 0.8, "goblin": 0.85,
+	"esqueleto": 0.9, "cao": 0.95, "basilisco": 0.95, "dragao": 1.02,
+	"yeti": 0.95, "homem_peixe": 1.08, "polvo": 1.2, "demonio": 1.04,
+	"escorpiao": 1.15, "golem": 1.1, "peixe": 1.25, "aranha": 1.1,
+	"fantasma": 1.0}
+
+func _facing_sprite(nome: String, flip: bool) -> int:
+	var f := -1 if flip else 1
+	return -f if SPRITE_ESQUERDA.has(nome) else f
 
 func _tex_pronto(nome: String) -> Texture2D:
 	if _tex_prontos.has(nome):
@@ -1113,7 +1134,7 @@ func _tex_pronto(nome: String) -> Texture2D:
 func _draw_sprite_pronto(nome: String, estado: String, t_anim: float,
 		pes: Vector2, altura: float, facing: int,
 		modulate: Color = Color.WHITE, rot: float = 0.0,
-		quadro: int = -1) -> bool:
+		quadro: int = -1, larg_fator: float = 1.0) -> bool:
 	var d: Dictionary = SpritesProntos.DADOS.get(nome, {})
 	if d.is_empty():
 		return false
@@ -1128,7 +1149,7 @@ func _draw_sprite_pronto(nome: String, estado: String, t_anim: float,
 		idx = ini + clampi(quadro, 0, maxi(n - 1, 0))
 	var cw: float = float(d["cw"])
 	var ch: float = float(d["ch"])
-	var larg: float = altura * cw / ch
+	var larg: float = altura * cw / ch * larg_fator
 	draw_set_transform(pes + shake_off, rot, Vector2(facing, 1))
 	draw_texture_rect_region(_tex_pronto(nome),
 		Rect2(-larg / 2.0, -altura, larg, altura),
@@ -1175,9 +1196,11 @@ func _draw_mago_animado(pes: Vector2, altura: float, facing: int,
 	var t_anim: float = time
 	if estado == "run":
 		t_anim = fase_corrida / 6.0
+	# largura acompanha sx de verdade: agachar abaixa (sy) sem
+	# estreitar o personagem como miniatura (v4.6.2)
 	_draw_sprite_pronto(nome, estado, t_anim, pes,
 		altura * sy * float(MODELO_FATOR[i]), facing, modulate,
-		rot_corpo, quadro)
+		rot_corpo, quadro, sx / maxf(sy, 0.01))
 
 func _draw_expressao(pes: Vector2, altura: float, facing: int,
 		expressao: String, dir_mira: Vector2, esc: float) -> void:
@@ -1499,8 +1522,24 @@ func _gema_foto(dir: Vector2 = Vector2.ZERO) -> Vector2:
 	# v4.6.0: magia nasce na ponta do cajado do sprite pronto,
 	# deslocada na direcao da mira a partir do peito do personagem
 	var d: Vector2 = dir if dir.length() > 0.01 else _direcao_mira()
-	var peito: Vector2 = p_pos + Vector2(0, -102)
+	var peito: Vector2 = p_pos + _desloc_montado() + Vector2(0, -84)
 	return peito + Vector2(d.x * 46.0, d.y * 34.0)
+
+func _desloc_montado() -> Vector2:
+	# onde os PES do sprite ficam em relacao a p_pos quando montado:
+	# quadril alinhado com a sela/assento de cada montaria (v4.6.2).
+	# A montaria e desenhada DEPOIS do personagem e cobre as pernas,
+	# entao ele senta em vez de ficar em pe sobre ela.
+	if flying <= 0.0:
+		return Vector2.ZERO
+	var extra_x: float = 16.0 if int(personagem.get("modelo", 0)) in [4, 5, 6, 7] else 0.0
+	match veiculo:
+		"hipogrifo":
+			return Vector2((18.0 + extra_x) * p_facing, -17.0)
+		"moto":
+			return Vector2((24.0 + extra_x) * p_facing, 0.0)
+		_:
+			return Vector2((8.0 + extra_x) * p_facing, -2.0)
 
 func _mao_varinha() -> Vector2:
 	return _gema_foto()
@@ -1579,81 +1618,155 @@ func _draw_moto(centro: Vector2, escala: float, flip: bool,
 	draw_set_transform(shake_off, 0, Vector2.ONE)
 
 func _gerar_textura_hipogrifo() -> void:
-	# hipogrifo desenhado em codigo, cacheado (256x160): cabeca/bico de
-	# aguia, corpo de cavalo, patas dianteiras com garras, cauda, sela
+	# hipogrifo desenhado em codigo, cacheado (256x160) v4.6.2:
+	# cabeca/bico de aguia, pescoco de penas em escama, corpo de
+	# cavalo com sela, patas dianteiras com garras, traseiras de
+	# cavalo em galope, cauda fluindo. Asas animadas a parte
+	# (_draw_asa_hipogrifo), uma atras do cavaleiro e outra na frente.
 	var img := Image.create(256, 160, false, Image.FORMAT_RGBA8)
 	var cont := Color(0.10, 0.08, 0.14)
-	var pelo := Color(0.62, 0.48, 0.36)
-	var pelo2 := Color(0.74, 0.60, 0.46)
-	var pena := Color(0.92, 0.90, 0.84)
-	# cauda de cavalo fluindo
+	var pelo := Color(0.60, 0.45, 0.32)
+	var pelo2 := Color(0.73, 0.58, 0.43)
+	var pelo3 := Color(0.47, 0.34, 0.23)
+	var pena := Color(0.94, 0.92, 0.86)
+	var pena2 := Color(0.80, 0.78, 0.71)
+	# cauda de cavalo fluindo (fios com curva)
+	for k in 7:
+		var t := float(k) / 6.0
+		_linha_px(img, Vector2(56, 76 + t * 10), Vector2(30, 104 + t * 16), 7,
+			Color(0.34, 0.22, 0.14))
+		_linha_px(img, Vector2(30, 104 + t * 16), Vector2(10 + t * 14, 132 + t * 14), 6,
+			Color(0.42, 0.28, 0.18))
+	# pata traseira distante (galope p/ tras) + casco
+	_linha_px(img, Vector2(78, 100), Vector2(48, 130), 16, pelo3)
+	_linha_px(img, Vector2(48, 130), Vector2(64, 148), 11, pelo3)
+	_px(img, 60, 144, 17, 9, cont)
+	# pata traseira perto (dobrada p/ frente) + casco
+	_elipse(img, 92, 104, 17, 21, pelo)
+	_linha_px(img, Vector2(94, 118), Vector2(80, 144), 12, pelo2)
+	_px(img, 76, 141, 17, 9, cont)
+	# corpo de cavalo: garupa, barriga sombreada, peito
+	_elipse(img, 116, 86, 68, 35, cont)
+	_elipse(img, 116, 84, 66, 33, pelo)
+	_elipse(img, 100, 74, 46, 20, pelo2)
+	_elipse(img, 122, 102, 52, 16, pelo3)
+	_elipse(img, 168, 80, 24, 28, pelo)
+	_elipse(img, 162, 70, 17, 18, pelo2)
+	for k in 5: # manchas suaves
+		_elipse(img, 72 + k * 24, 88 + (k % 2) * 12, 9, 6, Color(0.52, 0.38, 0.26))
+	# manta roxa com borda dourada + sela de couro + cilha + estribo
+	_px(img, 100, 50, 58, 34, Color(0.36, 0.18, 0.55))
+	_px(img, 100, 50, 58, 5, Color(1, 0.78, 0.30))
+	_px(img, 100, 79, 58, 5, Color(1, 0.78, 0.30))
 	for k in 5:
-		_linha_px(img, Vector2(52, 82), Vector2(8 + k * 5, 118 + k * 6), 9,
-			Color(0.36, 0.24, 0.16))
-	# patas traseiras de cavalo (galope)
-	_linha_px(img, Vector2(70, 104), Vector2(44, 138), 15, pelo)
-	_linha_px(img, Vector2(44, 138), Vector2(58, 150), 11, pelo2)
-	_px(img, 54, 146, 16, 8, cont)
-	_linha_px(img, Vector2(88, 108), Vector2(72, 142), 15, pelo2)
-	_px(img, 68, 140, 16, 8, cont)
-	# corpo de cavalo
-	_elipse(img, 118, 88, 68, 34, cont)
-	_elipse(img, 118, 86, 66, 32, pelo)
-	_elipse(img, 104, 78, 44, 20, pelo2)
-	for k in 4: # manchas
-		_elipse(img, 76 + k * 26, 92 + (k % 2) * 10, 10, 7, Color(0.52, 0.38, 0.27))
-	# sela com manta roxa e dourada (onde o mago monta)
-	_px(img, 104, 52, 52, 12, Color(0.38, 0.20, 0.55))
-	_px(img, 104, 52, 52, 4, Color(1, 0.78, 0.30))
-	_px(img, 112, 62, 36, 16, Color(0.46, 0.28, 0.16))
-	# pescoco de penas + cabeca de aguia
-	_linha_px(img, Vector2(168, 78), Vector2(196, 44), 34, pena)
+		_elipse(img, 108 + k * 12, 67, 3, 3, Color(1, 0.85, 0.42))
+	_elipse(img, 129, 52, 27, 10, Color(0.30, 0.17, 0.09))
+	_elipse(img, 129, 50, 25, 9, Color(0.50, 0.31, 0.17))
+	_px(img, 104, 42, 10, 14, Color(0.42, 0.25, 0.13)) # cepilho traseiro
+	_px(img, 146, 42, 10, 14, Color(0.42, 0.25, 0.13)) # cepilho dianteiro
+	_px(img, 124, 84, 9, 30, Color(0.30, 0.17, 0.09)) # cilha
+	_linha_px(img, Vector2(128, 84), Vector2(128, 104), 4, Color(0.25, 0.14, 0.08))
+	_px(img, 120, 104, 17, 5, Color(0.85, 0.66, 0.22)) # estribo
+	# pescoco de penas em escama
+	_linha_px(img, Vector2(164, 80), Vector2(194, 42), 36, pena2)
+	_linha_px(img, Vector2(168, 76), Vector2(196, 40), 30, pena)
+	for fila in 4:
+		for k in 4:
+			var cx := 166 + fila * 8 + k * 3
+			var cy := 78 - fila * 10 + k * 6
+			_elipse(img, cx, cy, 8, 6, pena2 if (fila + k) % 2 == 0 else pena)
+	# cabeca de aguia: cranio, crista, sobrancelha, olho ambar, bico curvo
 	for k in 4:
-		_linha_px(img, Vector2(162 + k * 8, 84), Vector2(188 + k * 6, 52), 4,
-			Color(0.78, 0.76, 0.70))
-	_elipse(img, 206, 38, 24, 20, cont)
-	_elipse(img, 206, 37, 22, 18, pena)
-	_tri(img, Vector2(222, 32), Vector2(254, 44), Vector2(220, 52), Color(1, 0.72, 0.22)) # bico
-	_tri(img, Vector2(238, 40), Vector2(254, 44), Vector2(240, 52), Color(0.92, 0.58, 0.16))
-	_elipse(img, 210, 34, 5, 6, Color(0.12, 0.08, 0.06)) # olho
-	_elipse(img, 212, 32, 2, 2, Color.WHITE)
-	_linha_px(img, Vector2(198, 26), Vector2(216, 30), 5, Color(0.55, 0.42, 0.28)) # sobrancelha
-	for k in 3: # crista de penas
-		_tri(img, Vector2(188 + k * 8, 24), Vector2(198 + k * 8, 24),
-			Vector2(188 + k * 6, 6), pena)
-	# patas dianteiras com garras de aguia (esticadas p/ frente)
-	_linha_px(img, Vector2(164, 102), Vector2(202, 124), 14, Color(0.92, 0.72, 0.30))
-	_linha_px(img, Vector2(150, 108), Vector2(184, 136), 14, Color(0.85, 0.64, 0.24))
-	for gx in [202, 184]:
-		var gy := 124 if gx == 202 else 136
+		_tri(img, Vector2(184 + k * 7, 26), Vector2(194 + k * 7, 24),
+			Vector2(182 + k * 5, 4 + k * 2), pena2)
+	_elipse(img, 205, 36, 25, 21, cont)
+	_elipse(img, 205, 35, 23, 19, pena)
+	_elipse(img, 198, 27, 14, 9, Color(1, 0.99, 0.95))
+	_tri(img, Vector2(220, 27), Vector2(252, 38), Vector2(226, 46), Color(1, 0.74, 0.24))
+	_tri(img, Vector2(240, 34), Vector2(252, 38), Vector2(238, 54), Color(0.90, 0.56, 0.15))
+	_tri(img, Vector2(222, 44), Vector2(240, 52), Vector2(220, 54), Color(0.82, 0.50, 0.14))
+	_elipse(img, 232, 33, 3, 2, Color(0.45, 0.30, 0.10)) # narina
+	_linha_px(img, Vector2(192, 24), Vector2(214, 29), 6, Color(0.52, 0.40, 0.27))
+	_elipse(img, 207, 34, 6, 7, Color(0.98, 0.72, 0.18))
+	_elipse(img, 208, 34, 3, 4, Color(0.10, 0.07, 0.05))
+	_elipse(img, 209, 32, 1, 1, Color.WHITE)
+	# redea da sela ate a cabeca
+	_linha_px(img, Vector2(152, 48), Vector2(196, 40), 3, Color(0.28, 0.16, 0.09))
+	# patas dianteiras: coxa de penas + canela amarela + garras
+	_elipse(img, 162, 102, 15, 17, pena2)
+	_linha_px(img, Vector2(166, 112), Vector2(198, 130), 11, Color(0.94, 0.73, 0.30))
+	_elipse(img, 146, 108, 13, 15, pena)
+	_linha_px(img, Vector2(150, 118), Vector2(178, 140), 11, Color(0.87, 0.65, 0.24))
+	for garra in [Vector2(198, 130), Vector2(178, 140)]:
 		for k in 3:
-			_tri(img, Vector2(gx + k * 8, gy), Vector2(gx + 7 + k * 8, gy + 4),
-				Vector2(gx + 14 + k * 8, gy + 12), cont)
+			_tri(img, garra + Vector2(k * 8, 0), garra + Vector2(7 + k * 8, 3),
+				garra + Vector2(13 + k * 8, 13), cont)
 	tex_hipogrifo = ImageTexture.create_from_image(img)
+
+func _pena_asa(base: Vector2, ponta: Vector2, largura: float, cor: Color) -> void:
+	# uma pena alongada base->ponta com contorno escuro
+	var dir := (ponta - base).normalized()
+	var perp := Vector2(-dir.y, dir.x) * largura
+	var meio := base.lerp(ponta, 0.55)
+	draw_colored_polygon(PackedVector2Array([base + perp * 0.5,
+		meio + perp, ponta, meio - perp, base - perp * 0.5]),
+		Color(0.16, 0.12, 0.16))
+	draw_colored_polygon(PackedVector2Array([base + perp * 0.36,
+		meio + perp * 0.78, ponta - dir * 3.0, meio - perp * 0.78,
+		base - perp * 0.36]), cor)
+	draw_line(base, ponta - dir * 6.0, cor.darkened(0.22), 2.0, true)
+
+func _draw_asa_hipogrifo(centro: Vector2, escala: float, flip: bool,
+		rot: float, atras: bool) -> void:
+	# asa de penas em camadas batendo: a de tras (escura) vai atras do
+	# cavaleiro, a da frente (clara) na frente do corpo, raiz no ombro.
+	var dir_f := -1.0 if flip else 1.0
+	var bate: float = sin(time * 7.5 + (0.5 if atras else 0.0))
+	var esc := escala * (0.86 if atras else 1.0)
+	var ombro := centro + Vector2(dir_f * (2.0 if atras else 30.0) * escala,
+		-40.0 * escala).rotated(rot)
+	# direcao da asa: para tras e para cima, girando com a batida
+	var ang := -2.62 + bate * 0.34 # radianos no espaco "frente=+x, cima=-y"
+	var eixo := Vector2(cos(ang) * dir_f, sin(ang)).rotated(rot)
+	var perp := Vector2(-eixo.y, eixo.x) * dir_f
+	# penas primarias (longas, na ponta)
+	var cores := [Color(0.55, 0.47, 0.42), Color(0.62, 0.54, 0.47),
+		Color(0.70, 0.62, 0.54)] if atras else [Color(0.78, 0.70, 0.60),
+		Color(0.86, 0.79, 0.69), Color(0.93, 0.88, 0.79)]
+	for k in 6:
+		var t := float(k) / 5.0
+		var base_p := ombro + eixo * (34.0 + t * 62.0) * esc \
+			+ perp * (6.0 + t * 20.0) * esc
+		var ponta_p := base_p + eixo.rotated(dir_f * (0.30 + t * 0.55)) \
+			* (104.0 - t * 30.0) * esc
+		_pena_asa(base_p, ponta_p, 9.0 * esc, cores[k % 3])
+	# penas de cobertura (fileiras curtas sobre a base da asa)
+	for fila in 3:
+		for k in 5:
+			var t2 := float(k) / 4.0
+			var base_c := ombro + eixo * (8.0 + t2 * 74.0) * esc \
+				+ perp * (fila * 13.0 - 4.0) * esc
+			var ponta_c := base_c + eixo.rotated(dir_f * 0.42) \
+				* (44.0 - fila * 7.0) * esc
+			_pena_asa(base_c, ponta_c, 10.0 * esc, cores[(k + fila) % 3].lightened(0.05))
+
+func _draw_hipogrifo_fundo(centro: Vector2, escala: float, flip: bool,
+		rot: float = 0.0) -> void:
+	# as duas asas atras do cavaleiro (a da frente, clara, por cima
+	# da de tras); o corpo vem depois e cobre raiz da asa + pernas
+	_draw_asa_hipogrifo(centro, escala, flip, rot, true)
+	_draw_asa_hipogrifo(centro, escala, flip, rot, false)
 
 func _draw_hipogrifo(centro: Vector2, escala: float, flip: bool,
 		rot: float = 0.0) -> void:
-	# corpo cacheado + asas grandes BATENDO desenhadas por cima
-	var dir_f := -1.0 if flip else 1.0
-	var bate: float = sin(time * 7.5) # batida de asa
-	for lado_asa in [0, 1]:
-		var atras: bool = lado_asa == 0
-		var base := centro + Vector2(dir_f * (6.0 if atras else 26.0) * escala,
-			-34.0 * escala).rotated(rot)
-		var ponta := base + Vector2(dir_f * -118.0 * escala,
-			(-86.0 - bate * 52.0) * escala * (0.82 if atras else 1.0)).rotated(rot)
-		var meio := base + Vector2(dir_f * -52.0 * escala,
-			(-58.0 - bate * 34.0) * escala).rotated(rot)
-		var cor_asa := Color(0.72, 0.64, 0.58) if atras else Color(0.88, 0.82, 0.74)
-		draw_colored_polygon(PackedVector2Array([base, meio, ponta,
-			ponta + Vector2(dir_f * 34.0 * escala, 30.0 * escala).rotated(rot),
-			base + Vector2(dir_f * -18.0 * escala, 16.0 * escala).rotated(rot)]),
-			cor_asa)
-		for k in 4: # penas da ponta
-			var fp := ponta.lerp(base, float(k) / 5.0)
-			draw_line(fp, fp + Vector2(dir_f * -16.0 * escala,
-				(20.0 + bate * 10.0) * escala).rotated(rot),
-				cor_asa.darkened(0.18), 5.0 * escala, true)
+	# conjunto completo (item no alto, miniatura do HUD)
+	_draw_hipogrifo_fundo(centro, escala, flip, rot)
+	_draw_hipogrifo_frente(centro, escala, flip, rot)
+
+func _draw_hipogrifo_frente(centro: Vector2, escala: float, flip: bool,
+		rot: float = 0.0) -> void:
+	# corpo cacheado DEPOIS do cavaleiro (cobre as pernas = sentado)
+	# + asa da frente batendo por cima do corpo
 	draw_set_transform(centro + shake_off, rot,
 		Vector2(-escala if flip else escala, escala))
 	if tex_hipogrifo != null:
@@ -3042,6 +3155,9 @@ func _update_player(delta: float) -> void:
 		move = touch_move
 	p_crouch = (Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)) \
 		and p_ground and flying <= 0.0
+	# agachar de verdade (v4.6.2): corpo abaixa com pes plantados e
+	# largura natural; nao e encolher o sprite como miniatura
+	p_agacha = move_toward(p_agacha, 1.0 if p_crouch else 0.0, delta * 7.0)
 	var speed: float = (340.0 if not p_crouch else 0.0) * (1.0 + 0.12 * _up("velocidade"))
 	if _fase_submersa():
 		speed *= 0.74 # debaixo d'agua: mais lento e flutuante
@@ -4274,7 +4390,9 @@ func _update_shots(delta: float) -> void:
 					"vel": Vector2(-s["vel"].x * 0.2, -120.0), "t": 0.4,
 					"color": Color(1, 0.5, 0.25, 0.8), "r": 4.0})
 		else:
-			acertou = s["pos"].distance_to(p_pos + Vector2(0, -55)) < 42.0
+			# caixa menor agachado: tiro alto passa por cima (v4.6.2)
+			acertou = s["pos"].distance_to(p_pos + Vector2(0, -55.0 + 20.0 * p_agacha)) \
+				< 42.0 - 9.0 * p_agacha
 		if acertou:
 			_hurt(float(s.get("dano", 16.0 * _dif("dano_inimigo"))))
 			enemy_shots.remove_at(i)
@@ -5530,7 +5648,7 @@ func _draw_colecao() -> void:
 	_center_text("Estrelas " + str(total_stars) + "/228 · Segredos " + str(total_seg) \
 		+ "/76 · Desafios " + str(total_des) + "/76 · Cristais " + str(total_crystals) \
 		+ " · Fases " + str(unlocked + 1) + "/76", 20, Color(0.8, 0.95, 1), -214)
-	_center_text("Sprites: LuizMelo (itch.io) · CC0", 15, COR_TEXTO_FRACO, 268)
+	_center_text("Sprites: LuizMelo, ansimuz, Balmer, Atari Boy, Foozle, PulsarCP, Umz, madameberry, Mepavi (CC0) · Kiovenn e ChickenTeddy (CC-BY 4.0)", 13, COR_TEXTO_FRACO, 268)
 	for m in 6:
 		var ini: int = Levels.inicio_do_mundo(m)
 		var fim: int = Levels.marco_do_mundo(m)
@@ -6427,7 +6545,11 @@ func _draw_world() -> void:
 			esx = 1.0 - sin(e["t"] * 4.0) * 0.02
 		match e["tipo"]:
 			"spider":
-				_sprite_criatura("spider", e["pos"], 142, 96, flip, mod_e, esx * float(e.get("escala", 1.0)), esy * float(e.get("escala", 1.0)))
+				_draw_sprite_pronto("aranha",
+					"attack" if estado_e in ["preparo", "salto", "investida"] else "run",
+					e["t"], e["pos"] - Vector2(camera_x, 0),
+					104.0 * float(e.get("escala", 1.0)),
+					_facing_sprite("aranha", flip), mod_e)
 				# olhos vermelhos brilhando (leitura + identidade)
 				var olho: Vector2 = e["pos"] - Vector2(camera_x - e["dir"] * 34.0, 58)
 				draw_circle(olho, 5.0, COR_PERIGO)
@@ -6436,8 +6558,12 @@ func _draw_world() -> void:
 					_texto("!", e["pos"] - Vector2(camera_x + 5, 128), 36, COR_PERIGO)
 			"ghost":
 				var onda_g: float = sin(e["t"] * 5.0) * 0.06
-				_sprite_criatura("ghost", e["pos"] + Vector2(0, 8), 110 * float(e.get("escala", 1.0)), 134 * float(e.get("escala", 1.0)), flip,
-					Color(mod_e.r, mod_e.g, mod_e.b, 0.88 * mod_e.a), esx + onda_g, esy - onda_g)
+				_draw_sprite_pronto("fantasma",
+					"attack" if estado_e in ["preparo", "ataque", "investida"] else "run",
+					e["t"], e["pos"] + Vector2(0, 8) - Vector2(camera_x, 0),
+					134.0 * float(e.get("escala", 1.0)),
+					_facing_sprite("fantasma", flip),
+					Color(mod_e.r, mod_e.g, mod_e.b, 0.88 * mod_e.a))
 				if e["flee"] > 0.0:
 					_texto("!", e["pos"] - Vector2(camera_x + 5, 150), 32, Color(1, 0.95, 0.6))
 			"bat":
@@ -6514,11 +6640,10 @@ func _draw_world() -> void:
 							spr_estado = "attack"
 						elif estado_e in ["patrulha", "parado"]:
 							spr_estado = "idle"
-						var spr_fator: float = {"cogumelo": 0.55, "olho": 0.8,
-							"goblin": 0.85, "esqueleto": 0.9}.get(spr_nome, 1.15)
+						var spr_fator: float = SPRITE_FATOR.get(spr_nome, 1.15)
 						_draw_sprite_pronto(spr_nome, spr_estado, e["t"],
 							pos_c - Vector2(camera_x, 0), alt_c * spr_fator,
-							-1 if flip else 1, mod_e, rot_c)
+							_facing_sprite(spr_nome, flip), mod_e, rot_c)
 					else:
 						if not qualidade_leve:
 							_sprite("", pos_c + Vector2(0, 3), larg_c + 7, alt_c + 7,
@@ -6565,26 +6690,15 @@ func _draw_world() -> void:
 			draw_rect(Rect2(bp, Vector2(bw * clamp(e["hp"] / e["hp_max"], 0, 1), 7)),
 				Color(0.95, 0.35, 0.4))
 	for c in corpses:
-		var tex_c: Texture2D = null
-		var tam := Vector2(140, 110)
-		if tex_criatura.has(str(c["tipo"])):
-			tex_c = tex_criatura[str(c["tipo"])]
-			var dados_cd: Dictionary = CRIATURAS.get(str(c["tipo"]), {})
-			tam = Vector2(float(dados_cd.get("larg", 140)),
-				float(dados_cd.get("alt", 110))) * float(c.get("escala", 1.0))
-		else:
-			var nome_c: String = {"spider":"spider", "ghost":"ghost",
-				"bat":"bat1", "knight":"knight"}.get(str(c["tipo"]), "spider")
-			tam = {"spider":Vector2(142, 96), "ghost":Vector2(110, 134),
-				"bat":Vector2(124, 74), "knight":Vector2(132, 168)}.get(
-					str(c["tipo"]), Vector2(140, 110))
-			tam *= float(c.get("escala", 1.0))
-			tex_c = tex[nome_c]
-		var centro: Vector2 = c["pos"] - Vector2(camera_x, tam.y / 2.0)
-		draw_set_transform(centro + shake_off, c["rot"], Vector2.ONE)
-		draw_texture_rect(tex_c, Rect2(-tam.x / 2.0, -tam.y / 2.0, tam.x, tam.y),
-			false, Color(1, 1, 1, clamp(float(c["t"]), 0.0, 1.0)))
-		draw_set_transform(shake_off, 0, Vector2.ONE)
+		var nome_c: String = SPRITE_INIMIGO.get(str(c["tipo"]), "")
+		var dados_cd: Dictionary = CRIATURAS.get(str(c["tipo"]), {})
+		var alt_corp: float = float(dados_cd.get("alt", 110)) \
+			* float(c.get("escala", 1.0)) \
+			* float(SPRITE_FATOR.get(nome_c, 1.0))
+		_draw_sprite_pronto(nome_c, "hit", 0.0,
+			c["pos"] - Vector2(camera_x, 0), alt_corp,
+			_facing_sprite(nome_c, false),
+			Color(1, 1, 1, clamp(float(c["t"]), 0.0, 1.0)), c["rot"])
 	# boss (flash branco ao apanhar; treme no telegrafo)
 	if not boss_defeated:
 		_sombra_blob(boss["pos"], 120.0)
@@ -6646,14 +6760,19 @@ func _draw_world() -> void:
 					draw_arc(pos_bol, 5.0 + float(k % 3) * 2.0, 0, TAU, 14,
 						Color(0.80, 0.96, 1, 0.8), 2.0)
 			var pos_esp: Vector2 = bpos + Vector2(0, 26 if chefe_especial == "dragao" else 0)
-			_sprite("", pos_esp + Vector2(0, 4), 400 * esc_b, 300 * esc_b,
-				boss["dir"] < 0, Color.WHITE, bsx, bsy * bater_b,
-				sin(time * 6.0) * 0.03 if chefe_especial == "dragao" else 0.0,
-				tex_criatura_sil.get(chefe_especial))
-			_sprite("", pos_esp, 392 * esc_b, 292 * esc_b,
-				boss["dir"] < 0, bflash, bsx, bsy * bater_b,
-				sin(time * 6.0) * 0.03 if chefe_especial == "dragao" else 0.0,
-				tex_criatura.get(chefe_especial))
+			var spr_esp: String = SPRITE_INIMIGO.get(chefe_especial, "")
+			var estado_esp := "idle"
+			if boss_active and boss["fase"] in ["telegrafo", "ataque"]:
+				estado_esp = "attack"
+			elif boss_active and boss["fase"] == "persegue":
+				estado_esp = "run"
+			elif boss["hit_t"] > 0.0:
+				estado_esp = "hit"
+			_draw_sprite_pronto(spr_esp, estado_esp, time,
+				pos_esp - Vector2(camera_x, 0),
+				292.0 * esc_b * float(SPRITE_FATOR.get(spr_esp, 1.0)),
+				_facing_sprite(spr_esp, boss["dir"] < 0), bflash,
+				sin(time * 6.0) * 0.03 if chefe_especial == "dragao" else 0.0)
 		else:
 			var spr_chefe_pre: String = {"boss_knight": "cavaleiro",
 				"boss_guardian": "guerreiro",
@@ -6666,7 +6785,9 @@ func _draw_world() -> void:
 				"boss_sorcerer": "cultista", "boss_serpent": "basilisco",
 				"boss_nyxaroth": "demonio_fogo"}.get(bs, "knight")
 			var spr_chefe: String = {"knight": "cavaleiro",
-				"armadura_oca": "guerreiro", "cultista": "mago_mau2"}.get(base_chefe, "")
+				"armadura_oca": "guerreiro", "cultista": "mago_mau2",
+				"spider": "aranha", "basilisco": "basilisco",
+				"demonio_fogo": "demonio"}.get(base_chefe, "")
 			if spr_chefe != "":
 				var spr_estado_b := "idle"
 				if boss_active and boss["fase"] in ["telegrafo", "ataque"]:
@@ -6676,8 +6797,9 @@ func _draw_world() -> void:
 				elif boss["hit_t"] > 0.0:
 					spr_estado_b = "hit"
 				_draw_sprite_pronto(spr_chefe, spr_estado_b, time,
-					bpos - Vector2(camera_x, 0), 292.0 * esc_b,
-					-1 if boss["dir"] < 0 else 1, bflash)
+					bpos - Vector2(camera_x, 0),
+					292.0 * esc_b * float(SPRITE_FATOR.get(spr_chefe, 1.0)),
+					_facing_sprite(spr_chefe, boss["dir"] < 0), bflash)
 			else:
 				_sprite_criatura(base_chefe, bpos, 392 * esc_b, 292 * esc_b,
 					boss["dir"] < 0, bflash, bsx, bsy)
@@ -6713,20 +6835,46 @@ func _draw_world() -> void:
 	var blink := p_invuln > 0.0 and int(time * 16.0) % 2 == 0
 	if not blink:
 		var frame := "mage_idle"
-		# voando: mago sobe um pouco e senta no assento da vassoura
-		var pp := p_pos + (Vector2(0, -18) if flying > 0.0 else Vector2.ZERO)
+		# montado: quadril na sela/assento (_desloc_montado) e a
+		# montaria desenhada DEPOIS do personagem, cobrindo as pernas
+		# (v4.6.2: antes ele ficava em pe sobre a montaria)
+		var pp := p_pos + _desloc_montado()
+		var vel_bal: float = 0.7 + clampf(p_vel.length() / 420.0, 0.0, 1.1)
+		if flying > 0.0 and veiculo == "hipogrifo":
+			# asa de tras atras do cavaleiro
+			_draw_hipogrifo_fundo(p_pos - Vector2(camera_x, 34), 0.98,
+				p_facing < 0, vassoura_inclina * 0.8)
+			if int(time * 7.5) % 2 == 0 and particles.size() < 280:
+				particles.append({"pos": p_pos + Vector2(-p_facing * 70, -30),
+					"vel": Vector2(-p_facing * 60, 40), "t": 0.5,
+					"color": Color(0.92, 0.90, 0.84, 0.7), "r": 3.0})
 		if flying > 0.0:
-			var vel_bal: float = 0.7 + clampf(p_vel.length() / 420.0, 0.0, 1.1)
+			frame = "mage_shoot"
+		elif not p_ground:
+			frame = "mage_jump"
+		elif abs(p_vel.x) > 20.0:
+			frame = "mage_run1" if int(p_anim * 10.0) % 2 == 0 else "mage_run2"
+		if p_shoot_cd > 0.05:
+			frame = "mage_shoot"
+		# agachar (v4.6.2): altura abaixa via sy com pes plantados e
+		# largura natural/alargada via sx -- nada de miniatura
+		var h := 154.0
+		var respira: float = 1.0 + sin(time * 2.2) * 0.012 if p_ground and abs(p_vel.x) < 20.0 else 1.0
+		var inclina: float = clampf(p_vel.x / 340.0, -1.0, 1.0) * 0.07 if p_ground else clampf(p_vel.y / 1400.0, -0.08, 0.1) * p_facing
+		var mira_j := _direcao_mira()
+		_draw_mago_animado(pp - Vector2(camera_x, 0), h, p_facing, mira_j,
+			_expressao_atual(), run_phase, _estado_animacao(),
+			Color(0.75, 0.80, 0.92) if petrificado_t > 0.0 else Color.WHITE,
+			(1.0 + 0.15 * p_squash) * (1.0 + 0.14 * p_agacha),
+			(1.0 - 0.15 * p_squash) * respira * (1.0 - 0.38 * p_agacha),
+			vassoura_inclina * 0.55 if flying > 0.0 else inclina + p_facing * 0.09 * p_agacha,
+			1.0 if flying > 0.0 else braco_blend)
+		# montaria na frente das pernas: sentado de verdade
+		if flying > 0.0:
 			if veiculo == "hipogrifo":
-				# hipogrifo: mago montado na sela, asas batendo
-				_draw_hipogrifo(p_pos - Vector2(camera_x, 34), 0.98,
+				_draw_hipogrifo_frente(p_pos - Vector2(camera_x, 34), 0.98,
 					p_facing < 0, vassoura_inclina * 0.8)
-				if int(time * 7.5) % 2 == 0 and particles.size() < 280:
-					particles.append({"pos": p_pos + Vector2(-p_facing * 70, -30),
-						"vel": Vector2(-p_facing * 60, 40), "t": 0.5,
-						"color": Color(0.92, 0.90, 0.84, 0.7), "r": 3.0})
 			elif veiculo == "moto":
-				# moto voadora: mago montado, inclinacao, faiscas do escapamento
 				_draw_moto(p_pos - Vector2(camera_x, 26), 0.92, p_facing < 0,
 					vassoura_inclina * 0.8)
 				for k in 3:
@@ -6739,27 +6887,8 @@ func _draw_world() -> void:
 			else:
 				_draw_vassoura(p_pos - Vector2(camera_x - p_facing * 6.0, 44),
 					1.06, p_facing < 0, vassoura_inclina, vel_bal)
-			frame = "mage_shoot"
-		elif not p_ground:
-			frame = "mage_jump"
-		elif abs(p_vel.x) > 20.0:
-			frame = "mage_run1" if int(p_anim * 10.0) % 2 == 0 else "mage_run2"
-		if p_shoot_cd > 0.05:
-			frame = "mage_shoot"
-		var h: float = 116.0 if p_crouch else 154.0
-		var respira: float = 1.0 + sin(time * 2.2) * 0.012 if p_ground and abs(p_vel.x) < 20.0 else 1.0
-		var inclina: float = clampf(p_vel.x / 340.0, -1.0, 1.0) * 0.07 if p_ground else clampf(p_vel.y / 1400.0, -0.08, 0.1) * p_facing
-		# PERSONAGEM VIVO: foto exata em camadas - expressao, braco com
-		# varinha girando na mira, pernas em ciclo, capa/manto balancando
-		var mira_j := _direcao_mira()
-		_draw_mago_animado(pp - Vector2(camera_x, 0), h, p_facing, mira_j,
-			_expressao_atual(), run_phase, _estado_animacao(),
-			Color(0.75, 0.80, 0.92) if petrificado_t > 0.0 else Color.WHITE,
-			1.0 + 0.15 * p_squash, (1.0 - 0.15 * p_squash) * respira,
-			vassoura_inclina * 0.55 if flying > 0.0 else inclina,
-			1.0 if flying > 0.0 else braco_blend)
 		# a varinha da FOTO e a unica varinha; brilho da gema por cima
-		var ponta_v: Vector2 = _gema_foto(mira_j) - Vector2(camera_x, 0) + (pp - p_pos)
+		var ponta_v: Vector2 = _gema_foto(mira_j) - Vector2(camera_x, 0)
 		# gema da varinha: nucleo na cor do personagem, halo na cor do
 		# poder (cinza em recarga, dourado pulsante com a NOVA cheia)
 		if escudo_t > 0.0:

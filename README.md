@@ -40,6 +40,25 @@ a anterior; **estrelas** (1 a 3 por fase), **recordes** de pontos e tempo,
 **desafio opcional** e **segredo** de cada fase ficam salvos — motivo pra
 rejogar. A lista completa dos 76 chefes vive em `scripts/level_data.gd`.
 
+## O que tem de novo (v4.6.2) — montaria, agachar e sprite em todas as criaturas
+
+- **Montaria corrigida**: o personagem agora **senta** no hipogrifo
+  (redesenhado: cabeça de águia, asas de penas batendo atrás do
+  cavaleiro, sela com manta roxa e rédea), na vassoura e na moto —
+  nada de ficar em pé/torto sobre a montaria nem peça solta atrás.
+  Mira e tiro funcionam montado; voo pelos anéis e pouso seguros.
+- **Agachar de verdade (S / seta para baixo)**: o corpo abaixa com os
+  pés plantados e largura natural (não encolhe como miniatura),
+  transição suave ao apertar e soltar, caixa de colisão menor para
+  passar embaixo de tiro alto e evitar o olhar do basilisco.
+- **Sprite pronto em TODAS as criaturas, sem exceção**: aranha,
+  fantasma, cão de três cabeças, basilisco, dragão, homem-peixe
+  gigante, polvo, demônio de fogo, yeti, escorpião, golem de lava e
+  peixe ganharam sprite de site gratuito com licença livre comercial
+  (CC0/CC-BY), animação parado/mover/atacar/apanhar — chefes também.
+  Nenhuma criatura é mais só desenho em código. Créditos completos em
+  `docs/CREDITOS-SPRITES.md` e na tela de Coleção.
+
 ## O que tem de novo (v4.6.1) — ataque curto + 6 modelos novos
 
 - **Ataque curto**: o tiro normal usa só 2 quadros finais do gesto

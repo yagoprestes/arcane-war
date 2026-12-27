@@ -680,13 +680,13 @@ func _rodar() -> void:
 	g._aplicar_personagem()
 
 	# ---------- v4.4: rebalanceamento, criaturas, dificuldade, idioma ----------
-	ok(g.VERSAO == "v4.6.1", "versao v4.6.1")
+	ok(g.VERSAO == "v4.6.2", "versao v4.6.2")
 	ok(g.CRIATURAS_NOVAS.size() >= 16, "16 criaturas novas (12 + cao/basilisco/dragao/bruxa)")
 	var todas_texturas := true
 	for tipo_n in g.CRIATURAS_NOVAS:
-		if not g.tex_criatura.has(tipo_n):
+		if not g.SPRITE_INIMIGO.has(tipo_n):
 			todas_texturas = false
-	ok(todas_texturas, "todas as criaturas novas tem textura cacheada")
+	ok(todas_texturas, "v462 todas as criaturas novas tem sprite pronto")
 	# cada criatura nova: aparece, ataca/age, morre, fraqueza funciona
 	for tipo_n in g.CRIATURAS_NOVAS:
 		g.start_game(0)
@@ -1338,9 +1338,10 @@ func _rodar() -> void:
 	# inimigos redesenhados: textura de todos os tipos
 	var arte_ok := true
 	for tipo_a in g.CRIATURAS.keys():
-		if g.tex_criatura.get(str(tipo_a)) == null:
+		var spr_a: String = g.SPRITE_INIMIGO.get(str(tipo_a), "")
+		if spr_a == "" or g._tex_pronto(spr_a) == null:
 			arte_ok = false
-	ok(arte_ok, "v451 arte nova de todos os inimigos (" + str(g.CRIATURAS.size()) + " tipos)")
+	ok(arte_ok, "v462 sprite pronto em TODAS as criaturas (" + str(g.CRIATURAS.size()) + " tipos)")
 
 	# ---- v4.5.2: pressao inicial, modal INICIAR, mao baixa ----
 	# curva facil->dificil: totais crescentes e fase 1 ensinando
@@ -1413,7 +1414,7 @@ func _rodar() -> void:
 
 	# v4.6.0: sprites prontos CC0 carregam e mapeiam
 	var SpritesProntosT = load("res://scripts/sprites_prontos.gd")
-	ok(SpritesProntosT.DADOS.size() == 20, "v461 20 atlas de sprite pronto")
+	ok(SpritesProntosT.DADOS.size() == 32, "v462 32 atlas de sprite pronto")
 	var atlas_ok := true
 	for nome_spr in SpritesProntosT.DADOS:
 		var img_spr := Image.new()
@@ -1426,6 +1427,25 @@ func _rodar() -> void:
 	ok(g.SPRITE_INIMIGO.get("esqueleto", "") == "esqueleto"
 		and g.SPRITE_INIMIGO.get("bat", "") == "morcego",
 		"v46 inimigos mapeados para sprite pronto")
+
+	# v4.6.2: montaria sentado + agachar de verdade
+	g.start_game(2)
+	g.state = "play"
+	g.flying = 10.0
+	g.veiculo = "hipogrifo"
+	ok(g._desloc_montado().y == -17.0 and g.tex_hipogrifo != null,
+		"v462 hipogrifo: quadril na sela, textura pronta")
+	g.veiculo = "moto"
+	ok(g._desloc_montado().x > 0.0, "v462 moto: cavaleiro sobre o assento")
+	g.veiculo = "vassoura"
+	ok(g._desloc_montado().y == -2.0, "v462 vassoura: sentado no cabo")
+	g.flying = 0.0
+	ok(g._desloc_montado() == Vector2.ZERO, "v462 a pe: sem deslocamento")
+	g.p_agacha = 1.0
+	g.p_crouch = false
+	for passo_a in 40:
+		g._process(0.05)
+	ok(g.p_agacha < 0.05, "v462 agachar solta suave ao largar o S")
 
 	# restaura o progresso real
 	g.unlocked = salvo["unlocked"]
