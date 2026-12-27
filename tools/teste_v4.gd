@@ -221,6 +221,7 @@ func _rodar() -> void:
 	ok(cav["hp"] == hp_cav, "BLOQUEIO: escudo barra tiro de frente")
 
 	# Luz espanta; gelo nao espanta/congela fantasma
+	g.enemies.clear() # isola: nenhum outro bicho intercepta o tiro
 	g._spawn("ghost", g.p_pos.x + 220.0, g.p_pos.y - 90.0)
 	var fant: Dictionary = g.enemies[g.enemies.size() - 1]
 	fant["hp"] = 500.0
@@ -232,7 +233,8 @@ func _rodar() -> void:
 	g.shots.append({"pos": fant["pos"] + Vector2(0, -38), "vel": Vector2(700, 0),
 		"tipo": "gelo", "dano": 5.0, "cor": Color.CYAN, "t": 1.0, "grav": 0.0})
 	g._update_shots(0.001)
-	ok(float(fant["slow"]) > 0.0 and float(fant["flee"]) <= 0.0,
+	# flee aqui e o da Luz (3s); gelo nao pode renovar a fuga
+	ok(float(fant["slow"]) > 0.0 and float(fant["flee"]) <= 3.0,
 		"gelo deixa lento mas nao espanta/congela fantasma")
 
 	# onda roteirizada por gatilho
@@ -675,7 +677,7 @@ func _rodar() -> void:
 	g._aplicar_personagem()
 
 	# ---------- v4.4: rebalanceamento, criaturas, dificuldade, idioma ----------
-	ok(g.VERSAO == "v4.5.0", "versao v4.5.0")
+	ok(g.VERSAO == "v4.5.1", "versao v4.5.1")
 	ok(g.CRIATURAS_NOVAS.size() >= 16, "16 criaturas novas (12 + cao/basilisco/dragao/bruxa)")
 	var todas_texturas := true
 	for tipo_n in g.CRIATURAS_NOVAS:
@@ -1278,6 +1280,55 @@ func _rodar() -> void:
 		"v45 variedade de animacoes de fundo (" + str(tipos_vistos.size()) + " tipos)")
 	g.modo_testador = false
 	g.state = "title"
+
+	# ---- v4.5.1: distribuicao, estreia e rig ----
+	var todas_fases: Array = Levels.fases()
+	var mix1: Array = todas_fases[0]["inimigos"]
+	var so_basico := true
+	for tipo1 in mix1:
+		if str(tipo1) not in ["spider", "bat"]:
+			so_basico = false
+	ok(so_basico, "v451 fase 1 so aranha/morcego: " + str(mix1))
+	var estreia := {"lobo_musgo": 1, "ghost": 3, "coruja_eclipse": 4,
+		"bruxa_voadora": 7, "knight": 8, "bruxa_mercado": 13,
+		"espantalho": 16, "livro_voador": 25, "armadura_oca": 28,
+		"basilisco": 31, "esqueleto": 38, "escorpiao_ouro": 41,
+		"yeti": 51, "aguia_gelo": 54, "dragao": 57, "cultista": 64,
+		"golem_lava": 67, "cao_tres_cabecas": 70}
+	var estreia_ok := true
+	var estreia_msg := ""
+	for idx in 76:
+		for tipo_f in todas_fases[idx]["inimigos"]:
+			if estreia.has(str(tipo_f)) and idx < int(estreia[str(tipo_f)]):
+				estreia_ok = false
+				estreia_msg = str(tipo_f) + " na fase " + str(idx + 1)
+	ok(estreia_ok, "v451 nenhuma criatura antes da estreia " + estreia_msg)
+	g.modo_testador = true
+	g.start_game(0)
+	var elite_cedo := false
+	var mini_cedo := false
+	for e1 in g.enemies:
+		if bool(e1.get("elite", false)):
+			elite_cedo = true
+		if bool(e1.get("mini_chefe", false)):
+			mini_cedo = true
+	ok(not elite_cedo and not mini_cedo, "v451 fase 1 sem elite/mini-chefe")
+	ok(g.enemies.size() <= 22,
+		"v451 fase 1 pouca quantidade (" + str(g.enemies.size()) + " bichos)")
+	g.modo_testador = false
+	# rig: gema no cristal (nao na borda do brilho) nos 8 modelos
+	var gema_ok := true
+	for mi in 8:
+		var meta_m: Dictionary = g.PERS_ANIM[mi]
+		if float(meta_m["gema"].x) > 0.92 or float(meta_m["gema"].x) < 0.80:
+			gema_ok = false
+	ok(gema_ok, "v451 gema no cristal nos 8 modelos")
+	# inimigos redesenhados: textura de todos os tipos
+	var arte_ok := true
+	for tipo_a in g.CRIATURAS.keys():
+		if g.tex_criatura.get(str(tipo_a)) == null:
+			arte_ok = false
+	ok(arte_ok, "v451 arte nova de todos os inimigos (" + str(g.CRIATURAS.size()) + " tipos)")
 
 	# restaura o progresso real
 	g.unlocked = salvo["unlocked"]

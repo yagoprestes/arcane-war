@@ -40,6 +40,33 @@ a anterior; **estrelas** (1 a 3 por fase), **recordes** de pontos e tempo,
 **desafio opcional** e **segredo** de cada fase ficam salvos — motivo pra
 rejogar. A lista completa dos 76 chefes vive em `scripts/level_data.gd`.
 
+## O que tem de novo (v4.5.1) — correção: personagem, fluidez, fundos e inimigos
+
+Correção da v4.5.0 a partir do teste jogado:
+
+- **Personagem consertado**: o recorte do braço era estreito demais e
+  deixava manga/cauda da varinha no corpo — ao girar a mira, o pedaço
+  flutuava longe do mago e a gema ficava fora da varinha. Agora o braço
+  (manga inteira + mão + varinha) gira em torno do ombro real da foto,
+  a gema fica no centro do cristal de cada um dos 8 modelos, o corpo é
+  desenhado inteiro (sem fatias cisalhando chapéu/capa) e o andar casa
+  com a velocidade (pé plantando sem deslizar).
+- **Fluidez primeiro**: cache da animação de fundo por fase, menos
+  partículas de fundo/título/seleção, texto das cartas sem contorno
+  duplo, qualidade automática reagindo mais rápido e silhueta de
+  inimigo desligada no modo leve. Nada de conteúdo removido.
+- **76 fundos desenhados** (não recorte de foto): as imagens enviadas
+  eram referência de tema; cada fundo é arte desenhada em código
+  (`tools/gerar_fundos_fase.py`), 12 bases de cena com elemento-herói
+  do tema, paleta/clima por fase, chão de side-scroller e animação
+  ambiente mantida.
+- **Todos os inimigos redesenhados** (`scripts/inimigos_arte.gd`), com
+  cores coerentes (cão de três cabeças preto/marrom de olhos de fogo,
+  lobo cinza/marrom com musgo discreto, bruxa voadora caprichada) e
+  **distribuição por estreia**: Fase 1 só aranha e morcego em pouca
+  quantidade; cada criatura estreia na fase certa, elite só da Fase 5
+  e mini-chefe só da Fase 7.
+
 ## O que tem de novo (v4.5.0) — personagem vivo, 76 cenários, HUD e interfaces novas
 
 **Personagem principal animado de verdade** (os 8 modelos continuam sendo

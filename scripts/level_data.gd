@@ -386,6 +386,25 @@ static func _gerar_fase(idx: int, mundo: int, pos: int, quantas: int) -> Diction
 	if marco:
 		for c in criaturas:
 			mix.append(c)
+	# ESTREIA de cada criatura (v4.5.1, pedido do Hiago: bicho forte/
+	# tardio nao aparece na primeira fase). Quem nao estreou e trocado
+	# pelo basico do mundo; fase 1 = so aranha e morcego, ensinando.
+	var estreia := {"spider": 0, "bat": 0, "lobo_musgo": 1, "ghost": 3,
+		"coruja_eclipse": 4, "bruxa_voadora": 7, "knight": 8,
+		"bruxa_mercado": 13, "espantalho": 16, "livro_voador": 25,
+		"armadura_oca": 28, "basilisco": 31, "esqueleto": 38,
+		"escorpiao_ouro": 41, "yeti": 51, "aguia_gelo": 54,
+		"dragao": 57, "cultista": 64, "golem_lava": 67,
+		"cao_tres_cabecas": 70, "peixe_menor": 40, "homem_peixe": 40,
+		"polvo": 38, "demonio_fogo": 64}
+	var basico: String = "spider" if idx < 24 else "bat"
+	for k in mix.size():
+		if idx < int(estreia.get(str(mix[k]), 0)):
+			mix[k] = basico if k % 2 == 0 else "bat"
+	if idx == 0:
+		mix = ["spider", "bat", "spider"]
+	elif idx == 1:
+		mix = ["spider", "bat", "lobo_musgo", "spider"]
 	# chefe dragao de verdade: baforada entra no padrao dele
 	if "Dragão" in chefe_nome and "baforada" not in padrao:
 		padrao[0] = "baforada"
@@ -526,7 +545,7 @@ static func _gerar_fase(idx: int, mundo: int, pos: int, quantas: int) -> Diction
 		"tem_vassoura": tem_vassoura,
 		"tem_moto": tem_vassoura and idx % 8 == 6 and veiculo_fase == "",
 		"veiculo_fase": veiculo_fase, "fator_longa": fator_longa,
-		"pressao": 1.0 + float(mundo) * 0.16 + float(pos) * 0.035,
+		"pressao": (0.55 if idx == 0 else 0.72 if idx == 1 else 0.88 if idx == 2 else 1.0 + float(mundo) * 0.16 + float(pos) * 0.035),
 		"escala_hp": 1.05 + progresso * 0.95,
 		"escala_vel": 1.08 + progresso * 0.42,
 		"escala_dano": 1.0 + progresso * 0.85,

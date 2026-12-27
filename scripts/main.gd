@@ -19,6 +19,7 @@ const VassouraRender = preload("res://scripts/vassoura_render.gd")
 const I18n = preload("res://scripts/i18n.gd")
 const ModelosFoto = preload("res://scripts/modelos_foto.gd")
 const FundosFase = preload("res://scripts/fundos_fase.gd")
+const InimigosArte = preload("res://scripts/inimigos_arte.gd")
 const TituloFundo = preload("res://scripts/titulo_fundo.gd")
 
 const VIEW_W := 1152.0
@@ -27,7 +28,7 @@ const WORLD_W := 4400.0 # largura padrao; cada fase define a sua
 const GROUND_Y := 540.0
 const GRAVITY := 1900.0
 const SAVE_PATH := "user://arcane_war_save.cfg"
-const VERSAO := "v4.5.0"
+const VERSAO := "v4.5.1"
 # Paleta reservada (estudo de pixel art): vermelho = perigo, dourado =
 # recompensa/selecao, ciano = interativo/cristal, verde = cura.
 const COR_PERIGO := Color(1.0, 0.16, 0.24)
@@ -183,6 +184,7 @@ var recuo_t := 0.0
 var pouso_t := 0.0
 var _camadas_modelos := {}
 var _tex_fundos_fase := {}
+var _anim_fundo_cache := {} # idx -> tipos (fluidez v4.5.1)
 
 var power_idx := 0
 var ammo: Array = []
@@ -381,16 +383,19 @@ const PERS_MODELO_PRESET := [
 	[3, 1, 1, 0, 0, 8, 1, 4],
 	[1, 3, 7, 7, 0, 2, 3, 3],
 ]
-# coordenadas na foto (fracoes): olho, boca, ombro, mao, inicio da bota
+# coordenadas na foto (fracoes): olho, boca, ombro, mao, gema (centro
+# do cristal da varinha), inicio da bota. v4.5.1: gema corrigida --
+# antes apontava para a borda do brilho (0.93-0.96) e a magia nascia
+# longe da varinha; ombro no eixo real do braco de cada modelo.
 const PERS_ANIM := [
-	{"olho": Vector2(0.575, 0.215), "boca": Vector2(0.60, 0.255), "ombro": Vector2(0.47, 0.325), "mao": Vector2(0.72, 0.325), "bota": 0.76, "split": 0.50},
-	{"olho": Vector2(0.535, 0.125), "boca": Vector2(0.555, 0.165), "ombro": Vector2(0.45, 0.235), "mao": Vector2(0.70, 0.27), "bota": 0.72, "split": 0.50},
-	{"olho": Vector2(0.545, 0.19), "boca": Vector2(0.565, 0.235), "ombro": Vector2(0.43, 0.29), "mao": Vector2(0.68, 0.315), "bota": 0.78, "split": 0.49},
-	{"olho": Vector2(0.545, 0.18), "boca": Vector2(0.565, 0.225), "ombro": Vector2(0.43, 0.285), "mao": Vector2(0.70, 0.365), "bota": 0.72, "split": 0.49},
-	{"olho": Vector2(0.575, 0.215), "boca": Vector2(0.60, 0.255), "ombro": Vector2(0.50, 0.315), "mao": Vector2(0.76, 0.30), "bota": 0.78, "split": 0.52},
-	{"olho": Vector2(0.545, 0.125), "boca": Vector2(0.565, 0.17), "ombro": Vector2(0.50, 0.235), "mao": Vector2(0.76, 0.25), "bota": 0.70, "split": 0.52},
-	{"olho": Vector2(0.505, 0.20), "boca": Vector2(0.535, 0.245), "ombro": Vector2(0.45, 0.295), "mao": Vector2(0.72, 0.30), "bota": 0.76, "split": 0.49},
-	{"olho": Vector2(0.515, 0.165), "boca": Vector2(0.545, 0.215), "ombro": Vector2(0.43, 0.27), "mao": Vector2(0.75, 0.30), "bota": 0.70, "split": 0.49},
+	{"olho": Vector2(0.575, 0.215), "boca": Vector2(0.595, 0.245), "ombro": Vector2(0.49, 0.33), "mao": Vector2(0.72, 0.325), "gema": Vector2(0.855, 0.20), "bota": 0.80, "split": 0.50},
+	{"olho": Vector2(0.535, 0.125), "boca": Vector2(0.555, 0.165), "ombro": Vector2(0.47, 0.24), "mao": Vector2(0.70, 0.27), "gema": Vector2(0.865, 0.175), "bota": 0.80, "split": 0.50},
+	{"olho": Vector2(0.545, 0.19), "boca": Vector2(0.565, 0.235), "ombro": Vector2(0.46, 0.295), "mao": Vector2(0.68, 0.315), "gema": Vector2(0.85, 0.20), "bota": 0.80, "split": 0.49},
+	{"olho": Vector2(0.545, 0.18), "boca": Vector2(0.565, 0.225), "ombro": Vector2(0.46, 0.29), "mao": Vector2(0.70, 0.365), "gema": Vector2(0.895, 0.225), "bota": 0.80, "split": 0.49},
+	{"olho": Vector2(0.575, 0.215), "boca": Vector2(0.595, 0.245), "ombro": Vector2(0.52, 0.32), "mao": Vector2(0.76, 0.30), "gema": Vector2(0.865, 0.265), "bota": 0.80, "split": 0.52},
+	{"olho": Vector2(0.545, 0.125), "boca": Vector2(0.565, 0.17), "ombro": Vector2(0.52, 0.24), "mao": Vector2(0.76, 0.25), "gema": Vector2(0.88, 0.27), "bota": 0.80, "split": 0.52},
+	{"olho": Vector2(0.505, 0.20), "boca": Vector2(0.535, 0.245), "ombro": Vector2(0.47, 0.30), "mao": Vector2(0.72, 0.30), "gema": Vector2(0.865, 0.29), "bota": 0.80, "split": 0.49},
+	{"olho": Vector2(0.515, 0.165), "boca": Vector2(0.545, 0.215), "ombro": Vector2(0.46, 0.275), "mao": Vector2(0.75, 0.30), "gema": Vector2(0.91, 0.265), "bota": 0.80, "split": 0.49},
 ]
 const PERS_LINHAS := ["nome", "modelo", "gema"]
 const PERS_ROTULOS := {"nome": "Nome", "modelo": "Modelo", "roupa": "Roupa",
@@ -529,464 +534,20 @@ func _linha_px(img: Image, a: Vector2, b: Vector2, w: int, c: Color) -> void:
 		img.fill_rect(Rect2i(int(p.x) - w / 2, int(p.y) - w / 2, w, w), c)
 
 func _gerar_texturas_criaturas() -> void:
-	var cont := Color(0.05, 0.04, 0.10)
-	for tipo in CRIATURAS_NOVAS:
-		var img := Image.create(128, 128, false, Image.FORMAT_RGBA8)
-		match tipo:
-			"lobo_musgo":
-				_tri(img, Vector2(18, 66), Vector2(2, 40), Vector2(34, 52), Color(0.16, 0.30, 0.18))
-				_elipse(img, 58, 74, 42, 24, cont)
-				_elipse(img, 58, 72, 40, 22, Color(0.30, 0.42, 0.30))
-				_elipse(img, 46, 58, 24, 10, Color(0.38, 0.62, 0.30)) # musgo no lombo
-				_elipse(img, 72, 56, 16, 8, Color(0.45, 0.72, 0.34))
-				for lx in [34, 52, 74, 90]:
-					_px(img, lx, 88, 9, 34, cont)
-					_px(img, lx + 1, 88, 7, 32, Color(0.24, 0.34, 0.24))
-					_px(img, lx, 118, 13, 6, cont)
-				_elipse(img, 102, 58, 22, 18, cont)
-				_elipse(img, 102, 57, 20, 16, Color(0.36, 0.48, 0.34))
-				_tri(img, Vector2(88, 46), Vector2(92, 26), Vector2(102, 42), Color(0.24, 0.36, 0.24))
-				_tri(img, Vector2(104, 42), Vector2(112, 24), Vector2(116, 44), Color(0.24, 0.36, 0.24))
-				_px(img, 112, 62, 16, 10, Color(0.42, 0.52, 0.38)) # focinho
-				_px(img, 124, 62, 5, 7, cont)
-				_px(img, 114, 72, 4, 8, Color.WHITE) # presa
-				_elipse(img, 104, 54, 4, 4, Color(1, 0.25, 0.2))
-			"coruja_eclipse":
-				_tri(img, Vector2(38, 62), Vector2(4, 34), Vector2(30, 92), cont)
-				_tri(img, Vector2(36, 62), Vector2(10, 42), Vector2(30, 86), Color(0.30, 0.22, 0.48))
-				_tri(img, Vector2(90, 62), Vector2(124, 34), Vector2(98, 92), cont)
-				_tri(img, Vector2(92, 62), Vector2(118, 42), Vector2(98, 86), Color(0.30, 0.22, 0.48))
-				_elipse(img, 64, 72, 34, 42, cont)
-				_elipse(img, 64, 71, 32, 40, Color(0.38, 0.28, 0.58))
-				_elipse(img, 64, 88, 20, 24, Color(0.72, 0.62, 0.86))
-				_tri(img, Vector2(40, 40), Vector2(34, 14), Vector2(56, 32), Color(0.30, 0.22, 0.48))
-				_tri(img, Vector2(88, 40), Vector2(94, 14), Vector2(72, 32), Color(0.30, 0.22, 0.48))
-				_elipse(img, 50, 52, 13, 13, Color(0.92, 0.88, 1.0))
-				_elipse(img, 78, 52, 13, 13, Color(0.92, 0.88, 1.0))
-				_elipse(img, 50, 52, 6, 7, Color(0.10, 0.05, 0.16))
-				_elipse(img, 78, 52, 6, 7, Color(0.10, 0.05, 0.16))
-				_tri(img, Vector2(58, 62), Vector2(70, 62), Vector2(64, 74), Color(1, 0.72, 0.25))
-				for fx in [48, 72]:
-					_px(img, fx, 112, 5, 10, Color(1, 0.72, 0.25))
-					_px(img, fx - 4, 120, 14, 4, Color(1, 0.72, 0.25))
-			"bruxa_mercado":
-				_tri(img, Vector2(64, 52), Vector2(30, 124), Vector2(98, 124), cont)
-				_tri(img, Vector2(64, 54), Vector2(36, 122), Vector2(92, 122), Color(0.36, 0.16, 0.48))
-				_tri(img, Vector2(64, 74), Vector2(46, 122), Vector2(82, 122), Color(0.46, 0.22, 0.58))
-				_px(img, 42, 96, 44, 7, Color(1, 0.78, 0.30)) # cinto
-				_elipse(img, 64, 46, 17, 18, Color(0.62, 0.78, 0.52)) # pele verde
-				_px(img, 42, 38, 8, 34, Color(0.16, 0.12, 0.24)) # cabelo
-				_px(img, 78, 38, 8, 34, Color(0.16, 0.12, 0.24))
-				_tri(img, Vector2(64, 2), Vector2(40, 36), Vector2(88, 36), cont)
-				_tri(img, Vector2(64, 6), Vector2(46, 34), Vector2(82, 34), Color(0.24, 0.14, 0.40))
-				_elipse(img, 64, 37, 34, 7, Color(0.18, 0.10, 0.32)) # aba
-				_px(img, 52, 30, 24, 6, Color(1, 0.78, 0.30))
-				_elipse(img, 57, 46, 3, 4, Color(1, 0.3, 0.25))
-				_elipse(img, 71, 46, 3, 4, Color(1, 0.3, 0.25))
-				_linha_px(img, Vector2(82, 70), Vector2(104, 56), 8, Color(0.62, 0.78, 0.52))
-				_elipse(img, 110, 52, 11, 13, cont)
-				_elipse(img, 110, 54, 9, 11, Color(0.35, 0.95, 0.45)) # pocao
-				_px(img, 106, 38, 8, 8, Color(0.55, 0.38, 0.20))
-			"espantalho":
-				_px(img, 60, 44, 8, 80, Color(0.36, 0.24, 0.14)) # poste
-				_linha_px(img, Vector2(14, 62), Vector2(114, 50), 8, Color(0.36, 0.24, 0.14))
-				_tri(img, Vector2(64, 52), Vector2(38, 104), Vector2(90, 104), cont)
-				_tri(img, Vector2(64, 55), Vector2(43, 102), Vector2(85, 102), Color(0.62, 0.34, 0.20))
-				_px(img, 48, 74, 32, 6, Color(0.85, 0.68, 0.30))
-				for hx in [14, 104]:
-					for k in 5:
-						_linha_px(img, Vector2(hx + 5, 56), Vector2(hx - 4 + k * 5, 40 + (k % 2) * 8), 4, Color(0.92, 0.78, 0.38))
-				_elipse(img, 64, 38, 20, 20, cont)
-				_elipse(img, 64, 37, 18, 18, Color(0.82, 0.68, 0.46)) # saco
-				_px(img, 52, 32, 7, 9, cont)
-				_px(img, 70, 32, 7, 9, cont)
-				_linha_px(img, Vector2(52, 50), Vector2(76, 50), 4, cont)
-				for k in 4:
-					_linha_px(img, Vector2(56 + k * 6, 45), Vector2(56 + k * 6, 55), 3, cont)
-				_tri(img, Vector2(64, 4), Vector2(42, 26), Vector2(86, 26), Color(0.55, 0.40, 0.20))
-				_elipse(img, 64, 27, 34, 6, Color(0.68, 0.50, 0.24))
-				for k in 6:
-					_linha_px(img, Vector2(44 + k * 8, 102), Vector2(40 + k * 9, 120), 4, Color(0.92, 0.78, 0.38))
-			"livro_voador":
-				_tri(img, Vector2(64, 66), Vector2(4, 30), Vector2(16, 92), cont)
-				_tri(img, Vector2(64, 66), Vector2(124, 30), Vector2(112, 92), cont)
-				_tri(img, Vector2(64, 64), Vector2(12, 38), Vector2(20, 88), Color(0.94, 0.88, 0.72))
-				_tri(img, Vector2(64, 64), Vector2(116, 38), Vector2(108, 88), Color(0.94, 0.88, 0.72))
-				for k in 4:
-					_linha_px(img, Vector2(24, 52 + k * 9), Vector2(56, 62 + k * 7), 3, Color(0.45, 0.36, 0.28))
-					_linha_px(img, Vector2(104, 52 + k * 9), Vector2(72, 62 + k * 7), 3, Color(0.45, 0.36, 0.28))
-				_px(img, 48, 52, 32, 52, cont)
-				_px(img, 51, 55, 26, 46, Color(0.48, 0.16, 0.28)) # capa
-				_px(img, 51, 55, 26, 8, Color(1, 0.78, 0.30))
-				_elipse(img, 64, 78, 10, 10, Color(0.95, 0.92, 1.0))
-				_elipse(img, 64, 78, 5, 6, Color(0.75, 0.15, 0.35))
-				for k in 4:
-					_tri(img, Vector2(52 + k * 7, 104), Vector2(58 + k * 7, 104), Vector2(55 + k * 7, 116), Color.WHITE)
-			"armadura_oca":
-				for lx in [44, 72]:
-					_px(img, lx, 88, 14, 34, cont)
-					_px(img, lx + 2, 88, 10, 32, Color(0.52, 0.56, 0.68))
-					_px(img, lx - 2, 118, 18, 6, cont)
-				_px(img, 38, 48, 52, 48, cont)
-				_px(img, 41, 51, 46, 42, Color(0.62, 0.66, 0.80))
-				_px(img, 41, 66, 46, 6, Color(0.40, 0.44, 0.58))
-				_px(img, 58, 51, 12, 42, Color(0.78, 0.82, 0.94))
-				_elipse(img, 64, 72, 7, 9, Color(0.35, 0.90, 1.0)) # nucleo
-				_elipse(img, 34, 54, 16, 14, cont)
-				_elipse(img, 94, 54, 16, 14, cont)
-				_elipse(img, 34, 53, 14, 12, Color(0.70, 0.74, 0.88))
-				_elipse(img, 94, 53, 14, 12, Color(0.70, 0.74, 0.88))
-				_px(img, 44, 12, 40, 40, cont)
-				_px(img, 47, 15, 34, 34, Color(0.66, 0.70, 0.84)) # elmo
-				_px(img, 47, 30, 34, 7, cont) # viseira
-				_px(img, 52, 32, 8, 4, Color(0.35, 0.90, 1.0))
-				_px(img, 68, 32, 8, 4, Color(0.35, 0.90, 1.0))
-				_tri(img, Vector2(64, 14), Vector2(40, 0), Vector2(58, 2), Color(0.85, 0.25, 0.35))
-				_linha_px(img, Vector2(102, 66), Vector2(122, 34), 7, Color(0.88, 0.92, 1.0)) # espada
-				_linha_px(img, Vector2(96, 60), Vector2(108, 72), 6, Color(1, 0.78, 0.30))
-			"esqueleto":
-				_elipse(img, 64, 30, 22, 24, cont)
-				_elipse(img, 64, 29, 20, 22, Color(0.92, 0.90, 0.82))
-				_px(img, 52, 44, 24, 12, Color(0.92, 0.90, 0.82)) # mandibula
-				_elipse(img, 55, 30, 7, 8, cont)
-				_elipse(img, 73, 30, 7, 8, cont)
-				_elipse(img, 55, 30, 3, 4, Color(0.45, 0.90, 1.0))
-				_elipse(img, 73, 30, 3, 4, Color(0.45, 0.90, 1.0))
-				_tri(img, Vector2(64, 36), Vector2(59, 46), Vector2(69, 46), cont)
-				for k in 4:
-					_px(img, 54 + k * 6, 50, 3, 7, cont)
-				_px(img, 61, 56, 6, 34, Color(0.92, 0.90, 0.82)) # coluna
-				for k in 4:
-					_linha_px(img, Vector2(40, 62 + k * 8), Vector2(88, 62 + k * 8), 5, Color(0.92, 0.90, 0.82))
-				_linha_px(img, Vector2(44, 60), Vector2(22, 88), 7, Color(0.92, 0.90, 0.82))
-				_linha_px(img, Vector2(84, 60), Vector2(108, 44), 7, Color(0.92, 0.90, 0.82))
-				_elipse(img, 112, 40, 8, 8, Color(0.92, 0.90, 0.82)) # osso na mao
-				_linha_px(img, Vector2(58, 90), Vector2(44, 120), 8, Color(0.92, 0.90, 0.82))
-				_linha_px(img, Vector2(70, 90), Vector2(86, 120), 8, Color(0.92, 0.90, 0.82))
-			"escorpiao_ouro":
-				for k in 5:
-					var ang := -0.4 - float(k) * 0.42
-					var cx := 30.0 + cos(ang) * 34.0
-					var cy := 74.0 + sin(ang) * 44.0
-					_elipse(img, cx, cy, 13, 11, cont)
-					_elipse(img, cx, cy - 1, 11, 9, Color(0.85, 0.62, 0.18))
-				_tri(img, Vector2(8, 18), Vector2(26, 30), Vector2(4, 38), Color(0.35, 0.90, 0.45)) # ferrao
-				_elipse(img, 66, 88, 42, 22, cont)
-				_elipse(img, 66, 86, 40, 20, Color(0.92, 0.68, 0.20))
-				for k in 4:
-					_linha_px(img, Vector2(44 + k * 14, 70), Vector2(44 + k * 14, 102), 4, Color(0.62, 0.42, 0.10))
-				for lx in [40, 58, 76, 92]:
-					_linha_px(img, Vector2(lx, 100), Vector2(lx - 10, 122), 6, Color(0.62, 0.42, 0.10))
-				_elipse(img, 112, 70, 16, 13, cont)
-				_elipse(img, 112, 69, 14, 11, Color(0.98, 0.76, 0.26)) # garra
-				_tri(img, Vector2(118, 60), Vector2(128, 48), Vector2(124, 68), Color(0.98, 0.76, 0.26))
-				_elipse(img, 96, 76, 4, 4, Color(1, 0.25, 0.2))
-			"yeti":
-				_elipse(img, 64, 76, 42, 48, cont)
-				_elipse(img, 64, 74, 40, 46, Color(0.90, 0.94, 1.0))
-				_elipse(img, 64, 92, 24, 28, Color(0.78, 0.86, 0.98))
-				_tri(img, Vector2(38, 34), Vector2(22, 10), Vector2(50, 24), Color(0.72, 0.80, 0.94))
-				_tri(img, Vector2(90, 34), Vector2(106, 10), Vector2(78, 24), Color(0.72, 0.80, 0.94))
-				_elipse(img, 64, 42, 24, 22, Color(0.55, 0.66, 0.86)) # rosto
-				_elipse(img, 54, 40, 5, 6, Color(0.10, 0.14, 0.28))
-				_elipse(img, 74, 40, 5, 6, Color(0.10, 0.14, 0.28))
-				_px(img, 52, 54, 24, 6, Color(0.30, 0.40, 0.62))
-				_px(img, 56, 60, 5, 8, Color.WHITE)
-				_px(img, 68, 60, 5, 8, Color.WHITE)
-				_linha_px(img, Vector2(30, 66), Vector2(8, 100), 16, Color(0.86, 0.91, 1.0))
-				_linha_px(img, Vector2(98, 66), Vector2(120, 100), 16, Color(0.86, 0.91, 1.0))
-				for gx in [8, 120]:
-					for k in 3:
-						_tri(img, Vector2(gx - 6 + k * 6, 104), Vector2(gx + k * 6, 104), Vector2(gx - 3 + k * 6, 118), Color(0.65, 0.85, 1.0))
-				for lx in [42, 74]:
-					_px(img, lx, 112, 16, 12, Color(0.78, 0.86, 0.98))
-			"aguia_gelo":
-				_tri(img, Vector2(58, 64), Vector2(2, 22), Vector2(24, 78), cont)
-				_tri(img, Vector2(58, 62), Vector2(12, 34), Vector2(28, 74), Color(0.55, 0.78, 0.98))
-				_tri(img, Vector2(74, 64), Vector2(126, 22), Vector2(104, 78), cont)
-				_tri(img, Vector2(74, 62), Vector2(116, 34), Vector2(100, 74), Color(0.55, 0.78, 0.98))
-				for k in 4:
-					_tri(img, Vector2(50 + k * 8, 92), Vector2(58 + k * 8, 92), Vector2(54 + k * 8, 118), Color(0.70, 0.88, 1.0))
-				_elipse(img, 66, 72, 24, 30, cont)
-				_elipse(img, 66, 71, 22, 28, Color(0.82, 0.92, 1.0))
-				_elipse(img, 82, 46, 17, 16, cont)
-				_elipse(img, 82, 45, 15, 14, Color(0.94, 0.97, 1.0))
-				_tri(img, Vector2(94, 42), Vector2(116, 50), Vector2(94, 58), Color(1, 0.72, 0.25))
-				_elipse(img, 84, 44, 4, 5, Color(0.10, 0.16, 0.32))
-				_tri(img, Vector2(70, 32), Vector2(76, 12), Vector2(84, 30), Color(0.55, 0.85, 1.0)) # crista de gelo
-				_tri(img, Vector2(80, 30), Vector2(92, 14), Vector2(94, 34), Color(0.55, 0.85, 1.0))
-			"cultista":
-				_tri(img, Vector2(64, 48), Vector2(32, 124), Vector2(96, 124), cont)
-				_tri(img, Vector2(64, 50), Vector2(38, 122), Vector2(90, 122), Color(0.22, 0.12, 0.34))
-				_px(img, 44, 92, 40, 7, Color(0.85, 0.25, 0.35))
-				_elipse(img, 64, 78, 10, 12, Color(1, 0.35, 0.25)) # olho do eclipse
-				_elipse(img, 64, 78, 5, 6, cont)
-				_tri(img, Vector2(64, 6), Vector2(38, 52), Vector2(90, 52), cont)
-				_tri(img, Vector2(64, 10), Vector2(44, 50), Vector2(84, 50), Color(0.30, 0.16, 0.44))
-				_elipse(img, 64, 42, 15, 16, Color(0.08, 0.05, 0.14)) # sombra do capuz
-				_elipse(img, 57, 42, 4, 5, Color(1, 0.35, 0.25))
-				_elipse(img, 71, 42, 4, 5, Color(1, 0.35, 0.25))
-				_linha_px(img, Vector2(102, 124), Vector2(102, 34), 7, Color(0.36, 0.24, 0.14))
-				_elipse(img, 102, 28, 13, 13, Color(0.75, 0.35, 1.0))
-				_elipse(img, 102, 28, 7, 7, Color(0.95, 0.75, 1.0))
-				_linha_px(img, Vector2(84, 72), Vector2(100, 58), 8, Color(0.30, 0.16, 0.44))
-			"golem_lava":
-				for lx in [38, 74]:
-					_px(img, lx, 92, 20, 32, cont)
-					_px(img, lx + 2, 92, 16, 30, Color(0.30, 0.24, 0.28))
-				_px(img, 32, 44, 64, 56, cont)
-				_px(img, 35, 47, 58, 50, Color(0.38, 0.30, 0.34))
-				_px(img, 35, 47, 58, 12, Color(0.48, 0.38, 0.42))
-				_linha_px(img, Vector2(42, 58), Vector2(58, 78), 5, Color(1, 0.45, 0.12))
-				_linha_px(img, Vector2(86, 56), Vector2(72, 82), 5, Color(1, 0.45, 0.12))
-				_elipse(img, 64, 78, 13, 13, Color(1, 0.55, 0.15))
-				_elipse(img, 64, 78, 7, 7, Color(1, 0.85, 0.35))
-				_px(img, 42, 12, 44, 36, cont)
-				_px(img, 45, 15, 38, 30, Color(0.42, 0.34, 0.38))
-				_px(img, 50, 28, 10, 6, Color(1, 0.55, 0.15))
-				_px(img, 68, 28, 10, 6, Color(1, 0.55, 0.15))
-				_px(img, 52, 40, 24, 5, Color(1, 0.45, 0.12))
-				_px(img, 8, 50, 24, 52, cont)
-				_px(img, 11, 53, 18, 46, Color(0.34, 0.27, 0.31))
-				_px(img, 96, 50, 24, 52, cont)
-				_px(img, 99, 53, 18, 46, Color(0.34, 0.27, 0.31))
-				_linha_px(img, Vector2(20, 62), Vector2(20, 92), 5, Color(1, 0.45, 0.12))
-				_linha_px(img, Vector2(108, 62), Vector2(108, 92), 5, Color(1, 0.45, 0.12))
-			"cao_tres_cabecas":
-				# corpo grande + TRES cabecas distintas: esquerda morde
-				# (vermelha), centro cospe fogo (laranja), direita uiva
-				# (roxa, focinho para cima)
-				_tri(img, Vector2(22, 70), Vector2(4, 44), Vector2(34, 56), Color(0.20, 0.14, 0.26))
-				_elipse(img, 56, 84, 40, 26, cont)
-				_elipse(img, 56, 82, 38, 24, Color(0.30, 0.22, 0.38))
-				_elipse(img, 44, 68, 22, 10, Color(0.40, 0.30, 0.50))
-				for lx in [32, 50, 70, 86]:
-					_px(img, lx, 100, 10, 22, cont)
-					_px(img, lx + 1, 100, 8, 20, Color(0.26, 0.19, 0.33))
-					_px(img, lx - 1, 118, 14, 6, cont)
-				# pescocos
-				_linha_px(img, Vector2(82, 74), Vector2(96, 46), 15, Color(0.30, 0.22, 0.38))
-				_linha_px(img, Vector2(88, 78), Vector2(108, 62), 15, Color(0.34, 0.25, 0.42))
-				_linha_px(img, Vector2(80, 70), Vector2(84, 40), 14, Color(0.27, 0.20, 0.35))
-				# cabeca 1 (esquerda/alta, roxa, uivando p/ cima)
-				_elipse(img, 84, 32, 15, 14, cont)
-				_elipse(img, 84, 31, 13, 12, Color(0.42, 0.30, 0.58))
-				_tri(img, Vector2(74, 24), Vector2(72, 8), Vector2(84, 20), Color(0.32, 0.22, 0.46))
-				_px(img, 88, 12, 12, 10, Color(0.48, 0.36, 0.64)) # focinho p/ cima
-				_px(img, 96, 8, 7, 7, cont)
-				_elipse(img, 82, 30, 3, 4, Color(0.85, 0.65, 1.0))
-				# cabeca 2 (centro, laranja, boca de fogo aberta)
-				_elipse(img, 104, 52, 16, 15, cont)
-				_elipse(img, 104, 51, 14, 13, Color(0.52, 0.30, 0.20))
-				_tri(img, Vector2(94, 42), Vector2(92, 26), Vector2(104, 38), Color(0.40, 0.22, 0.16))
-				_tri(img, Vector2(108, 40), Vector2(114, 24), Vector2(118, 42), Color(0.40, 0.22, 0.16))
-				_px(img, 112, 54, 16, 12, Color(0.60, 0.36, 0.24))
-				_px(img, 114, 60, 14, 6, Color(1, 0.45, 0.12)) # fogo na boca
-				_px(img, 118, 52, 4, 8, Color.WHITE)
-				_elipse(img, 104, 48, 3, 4, Color(1, 0.72, 0.25))
-				# cabeca 3 (direita/baixa, vermelha, mordendo)
-				_elipse(img, 112, 78, 15, 13, cont)
-				_elipse(img, 112, 77, 13, 11, Color(0.48, 0.20, 0.24))
-				_tri(img, Vector2(102, 68), Vector2(100, 54), Vector2(112, 64), Color(0.36, 0.15, 0.19))
-				_px(img, 118, 78, 12, 9, Color(0.56, 0.26, 0.30))
-				_px(img, 120, 84, 4, 7, Color.WHITE)
-				_px(img, 126, 78, 5, 6, cont)
-				_elipse(img, 112, 74, 3, 4, Color(1, 0.30, 0.25))
-				# coleira com espinhos
-				for k in 5:
-					_tri(img, Vector2(72 + k * 7, 66), Vector2(78 + k * 7, 66), Vector2(75 + k * 7, 56), Color(0.85, 0.88, 0.95))
-			"basilisco":
-				# serpente gigante enrolada, crista, olhar petrificante
-				_elipse(img, 52, 104, 46, 20, cont)
-				_elipse(img, 52, 102, 44, 18, Color(0.24, 0.44, 0.30))
-				_elipse(img, 58, 88, 38, 17, cont)
-				_elipse(img, 58, 86, 36, 15, Color(0.30, 0.54, 0.36))
-				for k in 6:
-					_linha_px(img, Vector2(28 + k * 13, 78), Vector2(28 + k * 13, 96), 4, Color(0.16, 0.32, 0.20))
-				_tri(img, Vector2(12, 104), Vector2(0, 88), Vector2(24, 92), Color(0.24, 0.44, 0.30)) # cauda
-				_linha_px(img, Vector2(84, 84), Vector2(98, 44), 22, Color(0.30, 0.54, 0.36)) # pescoco erguido
-				_linha_px(img, Vector2(88, 82), Vector2(100, 46), 10, Color(0.72, 0.82, 0.52))
-				_elipse(img, 104, 36, 19, 15, cont)
-				_elipse(img, 104, 35, 17, 13, Color(0.34, 0.60, 0.40))
-				_px(img, 112, 38, 16, 10, Color(0.40, 0.68, 0.44)) # focinho
-				_px(img, 122, 46, 5, 8, Color.WHITE) # presa
-				_linha_px(img, Vector2(124, 50), Vector2(128, 58), 3, Color(1, 0.30, 0.35)) # lingua
-				for k in 4: # crista
-					_tri(img, Vector2(88 + k * 9, 26), Vector2(94 + k * 9, 26), Vector2(91 + k * 9, 8 - (k % 2) * 4), Color(0.85, 0.30, 0.35))
-				_elipse(img, 104, 32, 6, 7, Color(1, 0.85, 0.25)) # OLHO petrificante
-				_px(img, 103, 27, 3, 11, cont)
-				_elipse(img, 92, 40, 4, 5, Color(1, 0.85, 0.25))
-			"dragao":
-				# corpo grande, asas abertas, chifres, cauda com espinho
-				_tri(img, Vector2(56, 58), Vector2(6, 14), Vector2(26, 74), cont)
-				_tri(img, Vector2(56, 56), Vector2(14, 24), Vector2(30, 70), Color(0.55, 0.20, 0.30))
-				_tri(img, Vector2(80, 52), Vector2(122, 8), Vector2(104, 66), cont)
-				_tri(img, Vector2(80, 50), Vector2(114, 18), Vector2(100, 62), Color(0.65, 0.26, 0.36))
-				_tri(img, Vector2(34, 92), Vector2(2, 112), Vector2(30, 112), Color(0.36, 0.16, 0.24)) # cauda
-				_tri(img, Vector2(4, 112), Vector2(0, 96), Vector2(16, 108), Color(0.85, 0.88, 0.95))
-				_elipse(img, 64, 82, 36, 30, cont)
-				_elipse(img, 64, 80, 34, 28, Color(0.42, 0.20, 0.30))
-				_elipse(img, 70, 90, 20, 20, Color(0.92, 0.72, 0.42)) # barriga
-				for k in 4:
-					_linha_px(img, Vector2(54, 78 + k * 9), Vector2(86, 78 + k * 9), 3, Color(0.70, 0.50, 0.26))
-				for lx in [44, 78]:
-					_px(img, lx, 104, 13, 18, cont)
-					_px(img, lx + 1, 104, 11, 16, Color(0.36, 0.17, 0.26))
-					for k in 3:
-						_tri(img, Vector2(lx + k * 6, 120), Vector2(lx + 5 + k * 6, 120), Vector2(lx + 8 + k * 6, 128), Color.WHITE)
-				_linha_px(img, Vector2(88, 66), Vector2(104, 42), 20, Color(0.42, 0.20, 0.30))
-				_elipse(img, 108, 36, 17, 14, cont)
-				_elipse(img, 108, 35, 15, 12, Color(0.50, 0.24, 0.34))
-				_px(img, 114, 38, 14, 10, Color(0.58, 0.30, 0.40))
-				_px(img, 118, 46, 4, 8, Color.WHITE)
-				_tri(img, Vector2(98, 26), Vector2(90, 6), Vector2(106, 22), Color(0.92, 0.88, 0.78)) # chifre
-				_tri(img, Vector2(110, 24), Vector2(110, 4), Vector2(118, 22), Color(0.92, 0.88, 0.78))
-				_elipse(img, 108, 33, 4, 5, Color(1, 0.72, 0.25))
-				for k in 4: # espinhos no lombo
-					_tri(img, Vector2(40 + k * 14, 58), Vector2(48 + k * 14, 58), Vector2(44 + k * 14, 42), Color(0.85, 0.88, 0.95))
-			"bruxa_voadora":
-				# bruxa FEIA na vassoura: nariz grande, verruga, cabelo
-				# desgrenhado, chapeu torto, vestido rasgado
-				_linha_px(img, Vector2(14, 104), Vector2(112, 88), 8, Color(0.45, 0.30, 0.16)) # cabo
-				for k in 7: # cerdas
-					_linha_px(img, Vector2(16, 104), Vector2(0, 92 + k * 5), 5, Color(0.85, 0.64, 0.28))
-				_tri(img, Vector2(70, 44), Vector2(44, 96), Vector2(96, 92), cont)
-				_tri(img, Vector2(70, 46), Vector2(50, 94), Vector2(90, 90), Color(0.30, 0.14, 0.40)) # vestido
-				for k in 4: # rasgos
-					_tri(img, Vector2(54 + k * 10, 92), Vector2(62 + k * 10, 92), Vector2(58 + k * 10, 104), Color(0.30, 0.14, 0.40))
-				_px(img, 56, 70, 30, 6, Color(1, 0.78, 0.30))
-				_linha_px(img, Vector2(84, 62), Vector2(104, 88), 8, Color(0.62, 0.78, 0.52)) # braco p/ vassoura
-				_linha_px(img, Vector2(58, 88), Vector2(48, 108), 8, Color(0.62, 0.78, 0.52)) # perna
-				_px(img, 40, 106, 14, 7, cont) # bota
-				for k in 6: # cabelo desgrenhado
-					_linha_px(img, Vector2(58 + k * 5, 30), Vector2(44 + k * 8, 58 + (k % 3) * 8), 5, Color(0.55, 0.58, 0.62))
-				_elipse(img, 72, 38, 16, 17, Color(0.62, 0.78, 0.52)) # rosto verde
-				_tri(img, Vector2(84, 40), Vector2(106, 50), Vector2(84, 52), Color(0.58, 0.74, 0.48)) # NARIZ grande
-				_elipse(img, 98, 48, 4, 4, Color(0.45, 0.30, 0.20)) # verruga
-				_elipse(img, 76, 36, 4, 5, Color(1, 0.85, 0.25))
-				_px(img, 70, 30, 14, 4, cont) # sobrancelha
-				_linha_px(img, Vector2(76, 54), Vector2(90, 56), 4, Color(0.30, 0.16, 0.20)) # boca torta
-				_px(img, 80, 56, 4, 7, Color.WHITE) # dente
-				_tri(img, Vector2(84, 4), Vector2(54, 30), Vector2(94, 26), cont) # chapeu TORTO
-				_tri(img, Vector2(82, 8), Vector2(60, 28), Vector2(90, 25), Color(0.20, 0.12, 0.34))
-				_elipse(img, 72, 29, 30, 6, Color(0.16, 0.09, 0.28))
-				_px(img, 62, 22, 22, 5, Color(0.85, 0.25, 0.35))
-			"homem_peixe":
-				# HOMEM-PEIXE GIGANTE: torso musculoso de escamas, cabeca
-				# de peixe com dentes, barbatanas, cauda forte, tridente
-				_tri(img, Vector2(46, 92), Vector2(6, 122), Vector2(30, 76), cont) # cauda
-				_tri(img, Vector2(46, 90), Vector2(14, 116), Vector2(32, 78), Color(0.16, 0.55, 0.62))
-				_tri(img, Vector2(46, 96), Vector2(10, 84), Vector2(34, 104), Color(0.20, 0.65, 0.70))
-				_elipse(img, 58, 84, 30, 34, cont) # quadril/cauda
-				_elipse(img, 58, 82, 28, 32, Color(0.18, 0.60, 0.66))
-				for k in 5: # escamas da cauda
-					_linha_px(img, Vector2(38 + k * 9, 66), Vector2(38 + k * 9, 104), 3, Color(0.10, 0.42, 0.50))
-				_elipse(img, 64, 52, 30, 34, cont) # torso musculoso
-				_elipse(img, 64, 50, 28, 32, Color(0.24, 0.68, 0.70))
-				_elipse(img, 52, 44, 13, 11, Color(0.34, 0.78, 0.78)) # peitoral
-				_elipse(img, 76, 44, 13, 11, Color(0.34, 0.78, 0.78))
-				for k in 3: # abdome
-					_linha_px(img, Vector2(50, 60 + k * 9), Vector2(78, 60 + k * 9), 3, Color(0.14, 0.50, 0.56))
-				_linha_px(img, Vector2(64, 56), Vector2(64, 84), 3, Color(0.14, 0.50, 0.56))
-				for k in 4: # escamas do torso
-					_elipse(img, 44 + k * 13, 36, 6, 5, Color(0.16, 0.56, 0.62))
-				_tri(img, Vector2(38, 34), Vector2(14, 52), Vector2(40, 58), Color(0.16, 0.55, 0.62)) # barbatana esq
-				_linha_px(img, Vector2(38, 44), Vector2(18, 86), 15, Color(0.22, 0.64, 0.68)) # braco esq
-				_elipse(img, 17, 90, 9, 8, Color(0.28, 0.72, 0.72))
-				for k in 3: # garras
-					_tri(img, Vector2(10 + k * 7, 96), Vector2(15 + k * 7, 96), Vector2(12 + k * 7, 106), Color(0.92, 0.95, 0.9))
-				_linha_px(img, Vector2(90, 44), Vector2(106, 70), 15, Color(0.22, 0.64, 0.68)) # braco dir
-				_elipse(img, 107, 73, 9, 8, Color(0.28, 0.72, 0.72))
-				_linha_px(img, Vector2(112, 108), Vector2(112, 22), 6, Color(0.85, 0.68, 0.25)) # tridente
-				for dx in [-11, 0, 11]:
-					_tri(img, Vector2(112 + dx - 4, 26), Vector2(112 + dx + 4, 26), Vector2(112 + dx, 4), Color(1, 0.82, 0.35))
-				_linha_px(img, Vector2(101, 26), Vector2(123, 26), 5, Color(1, 0.82, 0.35))
-				_elipse(img, 64, 24, 22, 19, cont) # cabeca de peixe
-				_elipse(img, 64, 23, 20, 17, Color(0.26, 0.70, 0.72))
-				_tri(img, Vector2(46, 18), Vector2(30, 6), Vector2(44, 30), Color(0.16, 0.55, 0.62)) # barbatana cabeca
-				_tri(img, Vector2(82, 18), Vector2(98, 6), Vector2(84, 30), Color(0.16, 0.55, 0.62))
-				for k in 3: # crista
-					_tri(img, Vector2(54 + k * 9, 10), Vector2(62 + k * 9, 10), Vector2(58 + k * 9, 0), Color(1, 0.55, 0.30))
-				_elipse(img, 55, 20, 5, 6, Color(1, 0.85, 0.25)) # olhos brilhantes
-				_elipse(img, 74, 20, 5, 6, Color(1, 0.85, 0.25))
-				_px(img, 54, 17, 3, 7, cont)
-				_px(img, 73, 17, 3, 7, cont)
-				_px(img, 50, 30, 28, 7, Color(0.35, 0.10, 0.16)) # boca com dentes
-				for k in 5:
-					_tri(img, Vector2(51 + k * 6, 30), Vector2(56 + k * 6, 30), Vector2(53 + k * 6, 38), Color.WHITE)
-				for k in 4:
-					_tri(img, Vector2(54 + k * 6, 37), Vector2(59 + k * 6, 37), Vector2(56 + k * 6, 31), Color.WHITE)
-				for bx in [30, 96, 44, 84]: # bolhas
-					_elipse(img, bx, 14 + (bx % 3) * 6, 4, 4, Color(0.75, 0.95, 1, 0.8))
-			"peixe_menor":
-				_tri(img, Vector2(34, 64), Vector2(6, 44), Vector2(10, 84), Color(0.20, 0.60, 0.70)) # cauda
-				_elipse(img, 68, 64, 42, 24, cont)
-				_elipse(img, 68, 63, 40, 22, Color(0.28, 0.70, 0.76))
-				_tri(img, Vector2(58, 46), Vector2(74, 46), Vector2(66, 30), Color(1, 0.55, 0.30)) # barbatana dorsal
-				_tri(img, Vector2(70, 74), Vector2(88, 74), Vector2(78, 90), Color(0.20, 0.60, 0.70))
-				for k in 4:
-					_linha_px(img, Vector2(48 + k * 13, 50), Vector2(48 + k * 13, 78), 3, Color(0.16, 0.52, 0.60))
-				_elipse(img, 96, 58, 5, 6, Color(1, 0.85, 0.25))
-				_px(img, 95, 55, 3, 7, cont)
-				_px(img, 102, 68, 12, 5, Color(0.35, 0.10, 0.16))
-				for k in 3:
-					_tri(img, Vector2(103 + k * 5, 68), Vector2(107 + k * 5, 68), Vector2(105 + k * 5, 74), Color.WHITE)
-			"polvo":
-				# polvo gigante: cabeca enorme, olhos, tentaculos c/ ventosas
-				for k in 6:
-					var tx := 18.0 + k * 19.0
-					_linha_px(img, Vector2(64, 78), Vector2(tx, 112 + (k % 2) * 10), 13, Color(0.42, 0.30, 0.62))
-					_elipse(img, tx, 116 + (k % 2) * 10, 8, 7, Color(0.52, 0.38, 0.74))
-					for v in 3:
-						_elipse(img, tx - 4 + v * 4, 104 + (k % 2) * 8, 2, 2, Color(0.85, 0.75, 1))
-				_elipse(img, 64, 52, 44, 42, cont)
-				_elipse(img, 64, 50, 42, 40, Color(0.48, 0.34, 0.70))
-				_elipse(img, 48, 34, 18, 13, Color(0.58, 0.44, 0.82))
-				for k in 5:
-					_elipse(img, 36 + k * 14, 24 + (k % 2) * 8, 4, 4, Color(0.36, 0.24, 0.54))
-				_elipse(img, 48, 54, 8, 10, Color(1, 0.85, 0.25))
-				_elipse(img, 80, 54, 8, 10, Color(1, 0.85, 0.25))
-				_px(img, 47, 48, 3, 13, cont)
-				_px(img, 79, 48, 3, 13, cont)
-				_px(img, 52, 76, 24, 7, Color(0.30, 0.16, 0.42))
-				for k in 4:
-					_tri(img, Vector2(54 + k * 6, 76), Vector2(59 + k * 6, 76), Vector2(56 + k * 6, 84), Color.WHITE)
-			"demonio_fogo":
-				# demonio de fogo: chifres, asas de chama, chicote de fogo
-				_tri(img, Vector2(44, 52), Vector2(4, 18), Vector2(20, 74), Color(0.85, 0.32, 0.10))
-				_tri(img, Vector2(84, 52), Vector2(124, 18), Vector2(108, 74), Color(0.85, 0.32, 0.10))
-				_tri(img, Vector2(44, 56), Vector2(16, 34), Vector2(28, 72), Color(1, 0.55, 0.16))
-				_tri(img, Vector2(84, 56), Vector2(112, 34), Vector2(100, 72), Color(1, 0.55, 0.16))
-				for lx in [46, 70]:
-					_px(img, lx, 92, 14, 30, cont)
-					_px(img, lx + 2, 92, 10, 28, Color(0.36, 0.14, 0.14))
-					_tri(img, Vector2(lx, 122), Vector2(lx + 14, 122), Vector2(lx + 18, 128), cont)
-				_elipse(img, 64, 66, 30, 34, cont)
-				_elipse(img, 64, 64, 28, 32, Color(0.52, 0.18, 0.16))
-				_elipse(img, 64, 74, 17, 20, Color(1, 0.55, 0.16)) # nucleo de fogo
-				_elipse(img, 64, 74, 10, 12, Color(1, 0.82, 0.30))
-				_linha_px(img, Vector2(38, 56), Vector2(16, 88), 14, Color(0.48, 0.16, 0.14))
-				_linha_px(img, Vector2(90, 56), Vector2(112, 80), 14, Color(0.48, 0.16, 0.14))
-				_linha_px(img, Vector2(112, 80), Vector2(126, 58), 6, Color(1, 0.62, 0.18)) # chicote
-				_linha_px(img, Vector2(126, 58), Vector2(118, 40), 5, Color(1, 0.82, 0.30))
-				_elipse(img, 64, 30, 21, 19, cont)
-				_elipse(img, 64, 29, 19, 17, Color(0.58, 0.20, 0.16))
-				_tri(img, Vector2(48, 20), Vector2(34, 0), Vector2(56, 14), Color(0.92, 0.86, 0.72)) # chifres
-				_tri(img, Vector2(80, 20), Vector2(94, 0), Vector2(72, 14), Color(0.92, 0.86, 0.72))
-				_elipse(img, 56, 28, 5, 6, Color(1, 0.85, 0.25))
-				_elipse(img, 73, 28, 5, 6, Color(1, 0.85, 0.25))
-				_px(img, 52, 40, 24, 7, Color(0.30, 0.06, 0.06))
-				for k in 4:
-					_tri(img, Vector2(54 + k * 6, 40), Vector2(59 + k * 6, 40), Vector2(56 + k * 6, 48), Color.WHITE)
+	# v4.5.1: TODOS os inimigos redesenhados (scripts/inimigos_arte.gd),
+	# incluindo aranha/morcego/fantasma/cavaleiro (antes sprites antigos).
+	var arte: Dictionary = InimigosArte.gerar_imagens()
+	for tipo in arte.keys():
+		var img: Image = arte[tipo]
 		tex_criatura[tipo] = ImageTexture.create_from_image(img)
-		var sil := img.duplicate()
+		var sil: Image = img.duplicate()
+		sil.resize(128, 128, Image.INTERPOLATE_BILINEAR)
 		for yy in 128:
 			for xx in 128:
 				var px: Color = sil.get_pixel(xx, yy)
 				if px.a > 0.05:
 					sil.set_pixel(xx, yy, Color(0.04, 0.04, 0.10, px.a * 0.85))
 		tex_criatura_sil[tipo] = ImageTexture.create_from_image(sil)
-
 
 func _gerar_caches_visuais() -> void:
 	# silhuetas escuras dos sprites: contorno com 1 desenho em vez de 4
@@ -1238,7 +799,19 @@ func _ponto_no_poligono(x: float, y: float, poli: Array) -> bool:
 		j = i
 	return dentro
 
+func _dist_segmento(px: float, py: float, a: Vector2, b: Vector2) -> float:
+	var ab := b - a
+	var tt := clampf(((Vector2(px, py) - a).dot(ab)) / maxf(ab.length_squared(), 0.01), 0.0, 1.0)
+	return Vector2(px, py).distance_to(a + ab * tt)
+
 func _camadas_modelo(i: int) -> Dictionary:
+	# v4.5.1 (correcao do personagem quebrado): o poligono estreito da
+	# v4.5.0 deixava manga/cauda da varinha no corpo -- ao girar o
+	# braco, esse resto flutuava longe do corpo. Agora o recorte e
+	# LARGO (manga inteira + mao + varinha + brilho), limitado pela
+	# distancia ao eixo ombro->mao->gema (particula solta do brilho
+	# nao entra), e o buraco no torso e preenchido por inpainting da
+	# roupa (nunca clone do braco, nunca buraco transparente no torso).
 	if _camadas_modelos.has(i):
 		return _camadas_modelos[i]
 	var img := Image.new()
@@ -1249,37 +822,127 @@ func _camadas_modelo(i: int) -> Dictionary:
 	var meta: Dictionary = PERS_ANIM[i]
 	var ombro: Vector2 = meta["ombro"] * Vector2(W, H)
 	var mao: Vector2 = meta["mao"] * Vector2(W, H)
-	var gem: Vector2 = ModelosFoto.DADOS[i]["gem"] * Vector2(W, H)
+	var gema: Vector2 = meta["gema"] * Vector2(W, H)
+	var olho: Vector2 = meta["olho"] * Vector2(W, H)
+	var boca: Vector2 = meta["boca"] * Vector2(W, H)
 	var poli := [
-		ombro + Vector2(-0.04 * W, -0.055 * H),
-		mao + Vector2(-0.02 * W, -0.045 * H),
-		gem + Vector2(0.03 * W, -0.06 * H),
-		gem + Vector2(0.04 * W, 0.06 * H),
-		mao + Vector2(0, 0.055 * H),
-		ombro + Vector2(0.10 * W, 0.105 * H),
-		ombro + Vector2(-0.03 * W, 0.075 * H)]
+		ombro + Vector2(-0.05 * W, -0.05 * H),
+		Vector2(olho.x + 0.03 * W, boca.y + 0.05 * H),
+		mao + Vector2(-0.09 * W, -0.08 * H),
+		gema + Vector2(-0.03 * W, -0.11 * H),
+		Vector2(W + 4, gema.y - 0.03 * H),
+		Vector2(W + 4, gema.y + 0.11 * H),
+		mao + Vector2(0.04 * W, 0.11 * H),
+		ombro + Vector2(0.14 * W, 0.17 * H),
+		ombro + Vector2(-0.04 * W, 0.14 * H)]
 	var corpo := img.duplicate()
 	var braco := Image.create(W, H, false, Image.FORMAT_RGBA8)
+	var mascara := {} # pixels do braco dentro do torso (preencher)
+	var raio_eixo := 0.17 * H
 	for y in H:
 		for x in W:
 			var px := img.get_pixel(x, y)
 			if px.a < 0.04:
 				continue
-			# brilho da gema fora do poligono tambem sai do corpo
-			var no_braco := _ponto_no_poligono(x, y, poli) or (
-				x > mao.x - 0.02 * W and absf(y - gem.y) < 0.095 * H)
-			if no_braco:
-				braco.set_pixel(x, y, px)
-				if x > ombro.x + 0.10 * W:
+			# sombra azulada do chao da foto sai de todas as camadas
+			# (o jogo desenha a propria sombra; a da foto virava
+			# fragmento girando junto com as pernas)
+			if y > 0.94 * H and px.b > px.r + 0.08 and px.b < 0.36:
+				corpo.set_pixel(x, y, Color(0, 0, 0, 0))
+				continue
+			if not _ponto_no_poligono(x, y, poli):
+				# particula de brilho solta a direita da mao nao fica
+				# no corpo (virava ponto flutuando ao girar o braco)
+				if x > mao.x + 0.06 * W:
 					corpo.set_pixel(x, y, Color(0, 0, 0, 0))
-				else:
-					# preenche com a roupa de baixo do braco (nunca
-					# clona o proprio braco: era o braco duplicado)
-					var c := img.get_pixel(x, mini(H - 1, y + 58))
-					if c.a < 0.04:
-						c = img.get_pixel(int(ombro.x - 10),
-							int(ombro.y + 52))
-					corpo.set_pixel(x, y, c)
+				continue
+			var d_eixo := minf(_dist_segmento(x, y, ombro, mao),
+				_dist_segmento(x, y, mao, gema))
+			if d_eixo > raio_eixo:
+				continue
+			braco.set_pixel(x, y, px)
+			if x < ombro.x + 0.16 * W:
+				mascara[Vector2i(x, y)] = true
+			else:
+				corpo.set_pixel(x, y, Color(0, 0, 0, 0))
+	# inpainting por difusao multiescala so na mascara do torso
+	# (arrays na caixa da mascara: rapido, sem congelar o carregamento)
+	if not mascara.is_empty():
+		var bx0 := W
+		var by0 := H
+		var bx1 := 0
+		var by1 := 0
+		for p in mascara:
+			bx0 = mini(bx0, p.x)
+			by0 = mini(by0, p.y)
+			bx1 = maxi(bx1, p.x)
+			by1 = maxi(by1, p.y)
+		bx0 = maxi(0, bx0 - 2)
+		by0 = maxi(0, by0 - 2)
+		bx1 = mini(W - 1, bx1 + 2)
+		by1 = mini(H - 1, by1 + 2)
+		var bw := bx1 - bx0 + 1
+		var bh := by1 - by0 + 1
+		var cores := PackedColorArray()
+		var msk := PackedByteArray()
+		cores.resize(bw * bh)
+		msk.resize(bw * bh)
+		var media := Color(0, 0, 0)
+		var conta := 0
+		for yy in bh:
+			for xx in bw:
+				var c0 := img.get_pixel(bx0 + xx, by0 + yy)
+				cores[yy * bw + xx] = Color(c0.r, c0.g, c0.b)
+				if mascara.has(Vector2i(bx0 + xx, by0 + yy)):
+					msk[yy * bw + xx] = 1
+				elif c0.a > 0.04:
+					media += Color(c0.r, c0.g, c0.b)
+					conta += 1
+		if conta > 0:
+			media /= conta
+		for k in bw * bh:
+			if msk[k] == 1:
+				cores[k] = media
+		for escala in [4, 2, 1]:
+			var iteracoes: int = 90 / escala
+			for _it in iteracoes:
+				var novos := cores.duplicate()
+				var yy := 0
+				while yy < bh:
+					var xx := 0
+					while xx < bw:
+						var k := yy * bw + xx
+						if msk[k] == 1:
+							var soma := Color(0, 0, 0)
+							var n := 0
+							if xx >= escala:
+								soma += cores[k - escala]
+								n += 1
+							if xx + escala < bw:
+								soma += cores[k + escala]
+								n += 1
+							if yy >= escala:
+								soma += cores[k - escala * bw]
+								n += 1
+							if yy + escala < bh:
+								soma += cores[k + escala * bw]
+								n += 1
+							if n > 0:
+								novos[k] = soma / n
+						xx += escala
+					yy += escala
+				cores = novos
+			if escala > 1:
+				for yy in bh:
+					for xx in bw:
+						var k := yy * bw + xx
+						if msk[k] == 1:
+							cores[k] = cores[(yy - yy % escala) * bw
+								+ (xx - xx % escala)]
+		for p in mascara:
+			var cn: Color = cores[(p.y - by0) * bw + (p.x - bx0)]
+			var ca: float = corpo.get_pixel(p.x, p.y).a
+			corpo.set_pixel(p.x, p.y, Color(cn.r, cn.g, cn.b, ca))
 	var pernas: Array = []
 	var split := float(meta["split"])
 	var bota_y := int(float(meta["bota"]) * H)
@@ -1311,15 +974,15 @@ func _angulo_original_braco(i: int) -> float:
 	# angulo "para cima" do braco na foto (radianos, 0 = frente)
 	var meta: Dictionary = PERS_ANIM[i]
 	var d: Dictionary = ModelosFoto.DADOS[i]
-	var dx: float = (float(d["gem"].x) - float(meta["ombro"].x)) * float(d["w"])
-	var dy: float = (float(d["gem"].y) - float(meta["ombro"].y)) * float(d["h"])
+	var dx: float = (float(meta["gema"].x) - float(meta["ombro"].x)) * float(d["w"])
+	var dy: float = (float(meta["gema"].y) - float(meta["ombro"].y)) * float(d["h"])
 	return atan2(-dy, dx)
 
 func _angulo_mira_braco(dir: Vector2) -> float:
 	# angulo para cima que o braco deve apontar, com limite anatomico
 	if dir.length() < 0.01:
 		return 0.0
-	return clampf(atan2(-dir.y, absf(dir.x)), -1.15, 1.35)
+	return clampf(atan2(-dir.y, absf(dir.x)), -1.0, 1.25)
 
 func _vetor_ombro_gema(dir: Vector2, altura: float = 154.0) -> Vector2:
 	# vetor ombro->gema ja girado para a mira (magia nasce na gema)
@@ -1327,8 +990,8 @@ func _vetor_ombro_gema(dir: Vector2, altura: float = 154.0) -> Vector2:
 	var meta: Dictionary = PERS_ANIM[i]
 	var d: Dictionary = ModelosFoto.DADOS[i]
 	var larg := _largura_mago(altura)
-	var v := Vector2((float(d["gem"].x) - float(meta["ombro"].x)) * larg,
-		(float(d["gem"].y) - float(meta["ombro"].y)) * altura)
+	var v := Vector2((float(meta["gema"].x) - float(meta["ombro"].x)) * larg,
+		(float(meta["gema"].y) - float(meta["ombro"].y)) * altura)
 	v.x *= p_facing
 	var theta := p_facing * (_angulo_original_braco(i)
 		- _angulo_mira_braco(dir))
@@ -1400,8 +1063,11 @@ func _draw_mago_animado(pes: Vector2, altura: float, facing: int,
 	var meta: Dictionary = PERS_ANIM[i]
 	var larg := _largura_mago(altura)
 	var esc := altura / 154.0
+	if estado_anim == "correndo":
+		# peso: corpo sobe/desce 2x por ciclo, pe plantado sem deslizar
+		pes += Vector2(0, -absf(sin(fase_corrida)) * 3.5 * esc)
 	# sombra/contorno do corpo
-	_desenhar_camada(cam["sil"], pes + Vector2(0, 3), altura + 7.0,
+	_desenhar_camada(cam["sil"], pes + Vector2(0, 2), altura + 4.0,
 		facing, Vector2(0.5, 1.0), 0.0, Vector2.ZERO, Color.WHITE,
 		sx, sy, rot_corpo)
 	# pernas/botas alternando: passo de verdade, nao balanco do corpo
@@ -1421,38 +1087,21 @@ func _draw_mago_animado(pes: Vector2, altura: float, facing: int,
 				ph = 0.04 * sin(time * 2.2 + lado * PI)
 		var pivo := Vector2(float(meta["split"]) + (-0.08 if lado == 0 else 0.08),
 			float(meta["bota"]))
-		var theta := -facing * ph * 0.46
-		var desloc := Vector2(facing * ph * 9.0 * esc,
-			-maxf(0.0, ph) * 11.0 * esc)
+		var theta := -facing * ph * 0.50
+		var desloc := Vector2(facing * ph * 13.0 * esc,
+			-maxf(0.0, ph) * 10.0 * esc)
 		_desenhar_camada(cam["perna" + str(lado)], pes, altura, facing,
 			pivo, theta, desloc, modulate, sx, sy, rot_corpo)
-	# corpo em fatias: capa/cabelo/manto balancam sem rasgo
-	var fatias := 10
-	var d: Dictionary = ModelosFoto.DADOS[i]
-	for k in fatias:
-		var fx0 := float(k) / fatias
-		var balanco := sin(fase_corrida + k * 0.4) * (3.2 if k < 4 else 1.4) * esc
-		if estado_anim == "parado":
-			balanco = sin(time * 2.2 + k * 0.4) * 1.2 * esc
-		var regiao := Rect2(fx0 * float(d["w"]), 0,
-			float(d["w"]) / fatias + 1.0, float(d["h"]))
-		var destino := Rect2(
-			pes.x + facing * (fx0 - 0.5) * larg * sx + balanco * facing,
-			pes.y - altura * sy, larg * sx / fatias + 1.0, altura * sy)
-		if facing < 0:
-			draw_set_transform(Vector2(destino.position.x + destino.size.x,
-				destino.position.y) + shake_off, rot_corpo, Vector2(-1, 1))
-			draw_texture_rect_region(cam["corpo"],
-				Rect2(0, 0, destino.size.x, destino.size.y), regiao, modulate)
-			draw_set_transform(shake_off, 0, Vector2.ONE)
-		else:
-			draw_texture_rect_region(cam["corpo"], destino, regiao, modulate)
+	# corpo inteiro numa textura so (v4.5.1: as 10 fatias verticais da
+	# v4.5.0 cisalhavam chapeu/cabeca/capa e custavam 10 desenhos)
+	_desenhar_camada(cam["corpo"], pes, altura, facing, Vector2(0.5, 1.0),
+		0.0, Vector2.ZERO, modulate, sx, sy, rot_corpo)
 	# braco+varinha girando no ombro seguindo a mira (+ recuo do tiro)
 	var recuo := 0.10 * clampf(recuo_t / 0.16, 0.0, 1.0)
 	var theta_braco := facing * (_angulo_original_braco(i)
 		- _angulo_mira_braco(dir_mira) + recuo)
 	if estado_anim == "correndo" and tiro_t <= 0.0:
-		theta_braco += facing * sin(fase_corrida) * 0.05
+		theta_braco += facing * sin(fase_corrida) * 0.09
 	_desenhar_camada(cam["braco"], pes, altura, facing, meta["ombro"],
 		theta_braco, Vector2.ZERO, modulate, sx, sy, rot_corpo)
 	_draw_expressao(pes, altura, facing, expressao, dir_mira, esc)
@@ -1469,7 +1118,7 @@ func _draw_expressao(pes: Vector2, altura: float, facing: int,
 			-(1.0 - float(meta0["olho"].y)) * altura)
 		var olhar := Vector2(clampf(dir_mira.x, -1, 1),
 			clampf(dir_mira.y, -1, 1)) * 2.4 * esc
-		draw_circle(olho0 + olhar, 2.6 * esc, Color(0.10, 0.07, 0.06))
+		draw_circle(olho0 + olhar, 2.0 * esc, Color(0.10, 0.07, 0.06))
 		draw_circle(olho0 + olhar + Vector2(1, -1) * esc, 1.1 * esc,
 			Color.WHITE)
 		return
@@ -1484,26 +1133,26 @@ func _draw_expressao(pes: Vector2, altura: float, facing: int,
 	var pele := Color(0.99, 0.84, 0.68)
 	match expressao:
 		"piscar":
-			draw_line(olho + Vector2(-5, 0) * esc, olho + Vector2(5, -1) * esc,
-				tinta, 3.2 * esc, true)
+			draw_line(olho + Vector2(-4, 0) * esc, olho + Vector2(4, -1) * esc,
+				tinta, 2.6 * esc, true)
 		"dor", "morte":
-			draw_circle(olho, 5.5 * esc, pele)
+			draw_circle(olho, 4.2 * esc, pele)
 			draw_line(olho + Vector2(-5, -5) * esc, olho + Vector2(5, 4) * esc,
 				tinta, 3.4 * esc, true)
 			draw_line(olho + Vector2(-5, 4) * esc, olho + Vector2(5, -5) * esc,
 				tinta, 3.4 * esc, true)
-			draw_circle(boca + Vector2(facing * 1, 2) * esc, 4.6 * esc,
+			draw_circle(boca + Vector2(facing * 1, 2) * esc, 3.4 * esc,
 				Color(0.45, 0.10, 0.12))
-			draw_arc(boca + Vector2(facing * 1, 2) * esc, 4.6 * esc, 0, TAU,
+			draw_arc(boca + Vector2(facing * 1, 2) * esc, 3.4 * esc, 0, TAU,
 				20, tinta, 1.8 * esc, true)
 			# gota de suor / estrela de dor: le em tamanho real
 			draw_line(olho + Vector2(facing * 11, -14) * esc,
 				olho + Vector2(facing * 15, -5) * esc,
 				Color(0.45, 0.85, 1), 3.4 * esc, true)
 		"feliz":
-			draw_arc(olho, 5.5 * esc, PI * 1.08, PI * 1.92, 16, tinta,
+			draw_arc(olho, 4.2 * esc, PI * 1.08, PI * 1.92, 16, tinta,
 				3.2 * esc, true)
-			draw_arc(boca + Vector2(0, -2) * esc, 6.5 * esc, PI * 0.12,
+			draw_arc(boca + Vector2(0, -2) * esc, 5.0 * esc, PI * 0.12,
 				PI * 0.88, 18, Color(0.55, 0.18, 0.18), 3.2 * esc, true)
 			draw_circle(boca + Vector2(-facing * 10, -2) * esc, 4.2 * esc,
 				Color(1, 0.58, 0.58, 0.75))
@@ -1517,9 +1166,9 @@ func _draw_expressao(pes: Vector2, altura: float, facing: int,
 				boca + Vector2(facing * 7, 0) * esc,
 				Color(0.45, 0.14, 0.14), 3.2 * esc, true)
 		"susto":
-			draw_circle(olho, 6.0 * esc, Color.WHITE)
+			draw_circle(olho, 4.6 * esc, Color.WHITE)
 			draw_circle(olho + Vector2(facing * 1.5, 0) * esc, 2.8 * esc, tinta)
-			draw_circle(boca + Vector2(facing * 1, 2) * esc, 4.0 * esc,
+			draw_circle(boca + Vector2(facing * 1, 2) * esc, 3.0 * esc,
 				Color(0.45, 0.10, 0.12))
 			_texto("!", olho + Vector2(facing * 12, -16) * esc,
 				int(24 * esc), COR_OURO)
@@ -2009,8 +1658,8 @@ func _build_level() -> void:
 				_elite_deterministico(contador_spawn, estrutura))
 	# mini-chefe no meio da fase (nao trava o avanco: da pra passar correndo)
 	mini_chefe_pos = Vector2.ZERO
-	if estrutura == "mini_chefe" or int(f["pos"]) % 4 == 3 \
-			or fator_longa >= 1.45:
+	if mission_idx >= 6 and (estrutura == "mini_chefe" \
+			or int(f["pos"]) % 4 == 3 or fator_longa >= 1.45):
 		var tipo_mini: String = mix[mix.size() - 1]
 		if "Cão de Três Cabeças" in str(f["boss"]):
 			tipo_mini = "cao_tres_cabecas"
@@ -2102,7 +1751,7 @@ func _build_level() -> void:
 			"aguia_gelo", "bruxa_voadora", "ghost"]
 		for k in 3:
 			var tv: String = voadores[(int(f["mundo"]) + k) % voadores.size()]
-			if tv in mix or tv == "bat" or tv == "ghost":
+			if tv in mix:
 				_spawn(tv, pos_v.x + 750.0 + k * 620.0, 250.0 + k * 35.0)
 	# cristais: fileiras no chao, arcos sobre buracos, pontos nas plataformas
 	crystals.clear()
@@ -2197,6 +1846,8 @@ func _y_do_tipo(tipo: String) -> float:
 	return GROUND_Y
 
 func _elite_deterministico(n: int, estrutura: String) -> bool:
+	if mission_idx < 4:
+		return false # comeco do jogo ensina: nada de elite na fase 1-4
 	# elite ocasional e previsivel: ~1 a cada 6, mais na cacada/dificil
 	var passo := 6
 	if estrutura == "cacada":
@@ -2336,7 +1987,7 @@ func _popup(pos: Vector2, text: String, color: Color, size: int = 34) -> void:
 	popups.append({"pos":pos, "text":text, "color":color, "t":0.9, "size":size})
 
 func _burst(pos: Vector2, color: Color, n: int = 14, speed: float = 260.0) -> void:
-	var teto := 150 if qualidade_leve else 300
+	var teto := 120 if qualidade_leve else 220
 	if particles.size() >= teto:
 		return
 	n = mini(n, teto - particles.size())
@@ -3053,7 +2704,7 @@ func _process(delta: float) -> void:
 	if int(opcoes.get("qualidade", 0)) == 0:
 		if not qualidade_leve and _frame_ema > 23.0:
 			_qualidade_t += delta
-			if _qualidade_t > 1.5:
+			if _qualidade_t > 0.8:
 				qualidade_leve = true
 				_qualidade_t = 0.0
 		elif qualidade_leve and _frame_ema < 14.5:
@@ -3249,9 +2900,9 @@ func _update_player(delta: float) -> void:
 	p_anim += delta
 	# ciclo de corrida proporcional a velocidade real no chao
 	if p_ground and absf(p_vel.x) > 24.0:
-		run_phase += delta * absf(p_vel.x) / 34.0
+		run_phase += delta * absf(p_vel.x) / 26.0 # passada casa c/ velocidade
 		# poeira nos pes ao correr
-		if int(run_phase * 2.0) != int((run_phase - delta * absf(p_vel.x) / 34.0) * 2.0) \
+		if int(run_phase * 2.0) != int((run_phase - delta * absf(p_vel.x) / 26.0) * 2.0) \
 				and particles.size() < 280:
 			particles.append({"pos": p_pos + Vector2(-p_facing * 18, -4),
 				"vel": Vector2(-p_vel.x * 0.22, randf_range(-46, -12)),
@@ -5038,6 +4689,12 @@ func _texto(t: String, pos: Vector2, size: int, color: Color) -> void:
 		Color(0.02, 0.02, 0.06, 0.95 if _contraste_cache else 0.9))
 	draw_string(font, pos, t, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, color)
 
+func _texto_simples(t: String, pos: Vector2, size: int, color: Color) -> void:
+	# sem contorno: para texto sobre placa escura (fluidez v4.5.1 --
+	# o contorno de cada texto da selecao/HUD custava caro por frame)
+	draw_string(font, pos, _tr(t), HORIZONTAL_ALIGNMENT_LEFT, -1,
+		_tam(size), color)
+
 func _largura(t: String, size: int) -> float:
 	t = _tr(t)
 	var chave := t + "|" + str(size) + "|" + str(_idioma())
@@ -5176,6 +4833,8 @@ func _draw_background() -> void:
 # camera ja existe no ladrilho do fundo e nas particulas.
 
 func _anim_fundo_fase(idx: int) -> Array:
+	if _anim_fundo_cache.has(idx):
+		return _anim_fundo_cache[idx]
 	var nome := ""
 	for item in FundosFase.DADOS:
 		if int(item["fase"]) == idx:
@@ -5210,13 +4869,14 @@ func _anim_fundo_fase(idx: int) -> Array:
 				break
 	if tipos.is_empty():
 		tipos = ["vagalumes", "poeira_magica"]
+	_anim_fundo_cache[idx] = tipos
 	return tipos
 
 func _draw_fundo_animado() -> void:
 	if state not in ["play", "pause", "win", "over", "upgrade"]:
 		return
 	var tipos: Array = _anim_fundo_fase(mission_idx)
-	var orcamento: int = 14 if qualidade_leve else 30
+	var orcamento: int = 8 if qualidade_leve else 18
 	var par: float = fmod(camera_x * 0.18, VIEW_W) # parallax leve
 	for tipo in tipos:
 		match str(tipo):
@@ -5488,12 +5148,13 @@ func _draw_select() -> void:
 		draw_texture_rect(tex_para, Rect2(0, 0, VIEW_W, VIEW_H), false,
 			Color(0.50, 0.54, 0.72, _select_bg_t))
 	# (sem veu de tela cheia: o escurecimento vai no modulate do fundo)
-	for k in 18:
+	for k in (6 if qualidade_leve else 12):
 		var vx: float = fmod(k * 157.31 + sin(time * 0.6 + k * 1.9) * 34.0, VIEW_W)
 		var vy: float = fmod(k * 89.77 + cos(time * 0.5 + k * 2.7) * 26.0, VIEW_H)
 		var va: float = 0.25 + 0.55 * absf(sin(time * 1.8 + k * 1.31))
+		if not qualidade_leve:
+			draw_circle(Vector2(vx, vy), 6.0, Color(0.85, 1, 0.55, va * 0.16))
 		draw_circle(Vector2(vx, vy), 2.2, Color(0.85, 1, 0.55, va))
-		draw_circle(Vector2(vx, vy), 6.0, Color(0.85, 1, 0.55, va * 0.16))
 	# cabecalho ornamentado
 	var titulo: String = "MUNDO " + str(select_mundo + 1) + " · " + str(md["nome"]).to_upper()
 	var tw: float = _largura(titulo, 38) + 120.0
@@ -5581,7 +5242,7 @@ func _draw_select() -> void:
 		draw_rect(r, borda, false, esp)
 		if foco or vencida:
 			_moldura_dourada(r)
-		_texto(str(idx + 1), r.position + Vector2(10, 30), 26, Color(1, 0.92, 0.6))
+		_texto_simples(str(idx + 1), r.position + Vector2(10, 30), 26, Color(1, 0.92, 0.6))
 		if locked:
 			_draw_lock(r.get_center() + Vector2(0, -14), 36.0)
 		else:
@@ -5617,13 +5278,13 @@ func _draw_select() -> void:
 		var tam_nome := 18
 		while _largura(nome_curto, tam_nome) > r.size.x - 16 and tam_nome > 13:
 			tam_nome -= 1
-		_texto(nome_curto, r.position + Vector2(9, r.size.y - 30), tam_nome,
+		_texto_simples(nome_curto, r.position + Vector2(9, r.size.y - 30), tam_nome,
 			Color(1, 0.94, 0.78))
 		var chefe_curto: String = str(f["boss"]).split(",")[0]
 		var tam_chefe := 15
 		while _largura(chefe_curto, tam_chefe) > r.size.x - 16 and tam_chefe > 12:
 			tam_chefe -= 1
-		_texto(chefe_curto, r.position + Vector2(9, r.size.y - 9), tam_chefe,
+		_texto_simples(chefe_curto, r.position + Vector2(9, r.size.y - 9), tam_chefe,
 			Color(0.78, 0.82, 0.95))
 	# rodape de detalhe ornamentado (marrom/dourado, como a referencia)
 	var ff: Dictionary = fases[select_foco]
@@ -5811,6 +5472,15 @@ func _sprite_contorno(name: String, center_bottom: Vector2, w: float, h: float,
 		_sprite(name, center_bottom + Vector2(0, 3), w + 7.0, h + 7.0,
 			flip, Color.WHITE, sx, sy, rot, sil_tex)
 	_sprite(name, center_bottom, w, h, flip, modulate, sx, sy, rot)
+
+
+func _sprite_criatura(tipo: String, center_bottom: Vector2, w: float,
+		h: float, flip: bool, modulate: Color, sx: float, sy: float) -> void:
+	if not qualidade_leve:
+		_sprite("", center_bottom + Vector2(0, 3), w + 7.0, h + 7.0, flip,
+			Color.WHITE, sx, sy, 0.0, tex_criatura_sil.get(tipo))
+	_sprite("", center_bottom, w, h, flip, modulate, sx, sy, 0.0,
+		tex_criatura.get(tipo))
 
 func _sombra_blob(pos_mundo: Vector2, raio: float, chao_y: float = GROUND_Y) -> void:
 	var altura: float = clampf(chao_y - pos_mundo.y, 0.0, 420.0)
@@ -6151,8 +5821,8 @@ func _draw_criar() -> void:
 	var meta_p: Dictionary = PERS_ANIM[clampi(int(personagem.get("modelo", 0)), 0, 7)]
 	var ombro_p := pes_p + Vector2((float(meta_p["ombro"].x) - 0.5) * larg_p,
 		-(1.0 - float(meta_p["ombro"].y)) * 270.0)
-	var vet_p := Vector2((float(d_foto["gem"].x) - float(meta_p["ombro"].x)) * larg_p,
-		(float(d_foto["gem"].y) - float(meta_p["ombro"].y)) * 270.0)
+	var vet_p := Vector2((float(meta_p["gema"].x) - float(meta_p["ombro"].x)) * larg_p,
+		(float(meta_p["gema"].y) - float(meta_p["ombro"].y)) * 270.0)
 	var ponta_p := ombro_p + vet_p.rotated(
 		_angulo_original_braco(clampi(int(personagem.get("modelo", 0)), 0, 7))
 		- _angulo_mira_braco(mira_p))
@@ -6635,7 +6305,7 @@ func _draw_world() -> void:
 			esx = 1.0 - sin(e["t"] * 4.0) * 0.02
 		match e["tipo"]:
 			"spider":
-				_sprite_contorno("spider", e["pos"], 142, 96, flip, mod_e, esx * float(e.get("escala", 1.0)), esy * float(e.get("escala", 1.0)))
+				_sprite_criatura("spider", e["pos"], 142, 96, flip, mod_e, esx * float(e.get("escala", 1.0)), esy * float(e.get("escala", 1.0)))
 				# olhos vermelhos brilhando (leitura + identidade)
 				var olho: Vector2 = e["pos"] - Vector2(camera_x - e["dir"] * 34.0, 58)
 				draw_circle(olho, 5.0, COR_PERIGO)
@@ -6644,17 +6314,17 @@ func _draw_world() -> void:
 					_texto("!", e["pos"] - Vector2(camera_x + 5, 128), 36, COR_PERIGO)
 			"ghost":
 				var onda_g: float = sin(e["t"] * 5.0) * 0.06
-				_sprite_contorno("ghost", e["pos"] + Vector2(0, 8), 110 * float(e.get("escala", 1.0)), 134 * float(e.get("escala", 1.0)), flip,
+				_sprite_criatura("ghost", e["pos"] + Vector2(0, 8), 110 * float(e.get("escala", 1.0)), 134 * float(e.get("escala", 1.0)), flip,
 					Color(mod_e.r, mod_e.g, mod_e.b, 0.88 * mod_e.a), esx + onda_g, esy - onda_g)
 				if e["flee"] > 0.0:
 					_texto("!", e["pos"] - Vector2(camera_x + 5, 150), 32, Color(1, 0.95, 0.6))
 			"bat":
-				var fr: String = "bat1" if int(e["t"] * (14.0 if estado_e == "mergulho" else 9.0)) % 2 == 0 else "bat2"
-				_sprite_contorno(fr, e["pos"] + Vector2(0, 30), 124, 74, flip, mod_e, esx * float(e.get("escala", 1.0)), esy * float(e.get("escala", 1.0)))
+				var bater: float = 1.0 + sin(e["t"] * (26.0 if estado_e == "mergulho" else 17.0)) * 0.16
+				_sprite_criatura("bat", e["pos"] + Vector2(0, 30), 124, 74, flip, mod_e, esx * bater * float(e.get("escala", 1.0)), esy / bater * float(e.get("escala", 1.0)))
 				if estado_e == "preparo":
 					_texto("!", e["pos"] - Vector2(camera_x + 5, 66), 34, COR_PERIGO)
 			"knight":
-				_sprite_contorno("knight", e["pos"], 132, 168, flip, mod_e, esx * float(e.get("escala", 1.0)), esy * float(e.get("escala", 1.0)))
+				_sprite_criatura("knight", e["pos"], 132, 168, flip, mod_e, esx * float(e.get("escala", 1.0)), esy * float(e.get("escala", 1.0)))
 				# pluma do elmo na cor do mundo + escudo erguido no preparo
 				var pluma: Vector2 = e["pos"] - Vector2(camera_x, 168)
 				var cor_pluma: Color = [Color(0.35, 0.9, 0.45), Color(1, 0.75, 0.3),
@@ -6708,9 +6378,10 @@ func _draw_world() -> void:
 						esy *= bater
 					elif str(e["tipo"]) == "bruxa_voadora":
 						rot_c = sin(e["t"] * 3.8) * 0.08
-					_sprite("", pos_c + Vector2(0, 3), larg_c + 7, alt_c + 7,
-						flip, Color.WHITE, esx, esy, rot_c,
-						tex_criatura_sil.get(str(e["tipo"])))
+					if not qualidade_leve:
+						_sprite("", pos_c + Vector2(0, 3), larg_c + 7, alt_c + 7,
+							flip, Color.WHITE, esx, esy, rot_c,
+							tex_criatura_sil.get(str(e["tipo"])))
 					_sprite("", pos_c, larg_c, alt_c, flip, mod_e, esx, esy,
 						rot_c, tex_criatura.get(str(e["tipo"])))
 					if estado_e == "preparo":
@@ -6843,7 +6514,13 @@ func _draw_world() -> void:
 				tex_criatura.get(chefe_especial))
 		else:
 			_draw_acessorio_chefe(str(f_boss["acessorio"]), bpos, esc_b, true)
-			_sprite_contorno(bs, bpos, 345, 238, boss["dir"] < 0, bflash, bsx, bsy)
+			# chefe usa a arte redesenhada da criatura-base (v4.5.1)
+			var base_chefe: String = {"boss_spider": "spider",
+				"boss_knight": "knight", "boss_guardian": "armadura_oca",
+				"boss_sorcerer": "cultista", "boss_serpent": "basilisco",
+				"boss_nyxaroth": "demonio_fogo"}.get(bs, "knight")
+			_sprite_criatura(base_chefe, bpos, 392 * esc_b, 292 * esc_b,
+				boss["dir"] < 0, bflash, bsx, bsy)
 			_draw_acessorio_chefe(str(f_boss["acessorio"]), bpos, esc_b, false)
 		if boss_active and bool(boss.get("escudo", false)) \
 				and str(boss.get("fase", "")) == "persegue":
@@ -7995,7 +7672,7 @@ func _draw_title() -> void:
 		draw_circle(lua, 118.0 - k * 26.0,
 			Color(1, 0.95, 0.78, 0.028 + 0.014 * sin(time * 1.6 + k)))
 	# estrelas cintilando
-	for k in 42:
+	for k in (18 if qualidade_leve else 30):
 		var sx: float = fmod(k * 173.31, VIEW_W)
 		var sy: float = fmod(k * 71.77, 250.0)
 		var cintila: float = 0.35 + 0.65 * absf(sin(time * (1.2 + (k % 5) * 0.35) + k * 1.7))
@@ -8046,7 +7723,7 @@ func _draw_title() -> void:
 		draw_line(Vector2(ex, ey), Vector2(ex + 52.0, ey + 5.0),
 			Color(1, 0.55, 0.40, 0.16), 7.0)
 	# particulas magicas subindo
-	for k in 26:
+	for k in (10 if qualidade_leve else 18):
 		var px: float = fmod(k * 149.13 + sin(time * 0.7 + k) * 22.0, VIEW_W)
 		var py: float = VIEW_H - fmod(k * 97.31 + time * (16.0 + (k % 5) * 6.0), VIEW_H)
 		draw_circle(Vector2(px, py), 2.0,
