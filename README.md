@@ -40,6 +40,19 @@ a anterior; **estrelas** (1 a 3 por fase), **recordes** de pontos e tempo,
 **desafio opcional** e **segredo** de cada fase ficam salvos — motivo pra
 rejogar. A lista completa dos 76 chefes vive em `scripts/level_data.gd`.
 
+## O que tem de novo (v4.6.1) — ataque curto + 6 modelos novos
+
+- **Ataque curto**: o tiro normal usa só 2 quadros finais do gesto
+  (~0,18s, sincronizado com o projétil, sem travar andar/mira) — a
+  animação de ataque inteira, com o giro e a esfera, ficou só para
+  a **NOVA**.
+- **6 modelos novos** na criação (total **14**), todos CC0 do
+  LuizMelo, roupa/arma diferentes de verdade: 9 Mago das Chamas
+  (Evil Wizard), 10 Mago do Eclipse (Evil Wizard 2), 11 Caçadora
+  da Lança (Huntress), 12 Caçadora do Arco (Huntress 2),
+  13 Guerreiro Arcano (Fantasy Warrior) e 14 Cavaleira da Luz
+  (Hero Knight). Save antigo mantém o modelo escolhido.
+
 ## O que tem de novo (v4.6.0) — sprites prontos gratuitos (CC0)
 
 Mudança de estratégia: personagem e inimigos principais deixam de ser

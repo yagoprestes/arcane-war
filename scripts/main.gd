@@ -29,7 +29,7 @@ const WORLD_W := 4400.0 # largura padrao; cada fase define a sua
 const GROUND_Y := 540.0
 const GRAVITY := 1900.0
 const SAVE_PATH := "user://arcane_war_save.cfg"
-const VERSAO := "v4.6.0"
+const VERSAO := "v4.6.1"
 # Paleta reservada (estudo de pixel art): vermelho = perigo, dourado =
 # recompensa/selecao, ciano = interativo/cristal, verde = cura.
 const COR_PERIGO := Color(1.0, 0.16, 0.24)
@@ -180,6 +180,8 @@ var run_phase := 0.0
 var expr_t := 0.0
 var expr_tipo := ""
 var tiro_t := 0.0
+var tiro_anim_t := 9.0 # tempo desde o tiro (ataque curto v4.6.1)
+var tiro_especial := false # NOVA usa a animacao de ataque inteira
 var tiro_buffer_t := 0.0 # buffer de tiro (fluidez)
 var recuo_t := 0.0
 var braco_mira_t := 0.0 # tempo com a mao levantada mirando (v4.5.2)
@@ -373,7 +375,21 @@ const PERS_MODELOS := ["Modelo 1 · Mago Azul Clássico",
 	"Modelo 2 · Mago Vermelho de Capuz", "Modelo 3 · Mago Roxo Arcano",
 	"Modelo 4 · Mago de Armadura e Coroa",
 	"Modelo 5 · Maga Azul Clássica", "Modelo 6 · Maga Vermelha de Capuz",
-	"Modelo 7 · Maga Roxa Arcana", "Modelo 8 · Maga de Armadura e Coroa"]
+	"Modelo 7 · Maga Roxa Arcana", "Modelo 8 · Maga de Armadura e Coroa",
+	"Modelo 9 · Mago das Chamas", "Modelo 10 · Mago do Eclipse",
+	"Modelo 11 · Caçadora da Lança", "Modelo 12 · Caçadora do Arco",
+	"Modelo 13 · Guerreiro Arcano", "Modelo 14 · Cavaleira da Luz"]
+# v4.6.1: sprite pronto de cada modelo (14) + escala do corpo na celula
+const MODELO_SPRITE := ["mago1", "mago2", "mago3", "mago4",
+	"maga1", "maga2", "maga3", "maga4", "mago_mau1", "mago_mau2",
+	"cacadora1", "cacadora2", "guerreiro", "cavaleiro"]
+const MODELO_FATOR := [1.5, 1.5, 1.5, 1.5, 1.35, 1.35, 1.35, 1.35,
+	1.45, 1.5, 1.4, 1.35, 1.4, 1.35]
+# v4.6.1: ataque CURTO do tiro normal = poucos quadros finais do
+# gesto (o ataque inteiro fazia movimento demais); NOVA usa o inteiro
+const ATAQUE_CURTO := {"mago": [6, 7], "maga": [8, 9],
+	"mago_mau1": [0, 1], "mago_mau2": [6, 7], "cacadora1": [2, 4],
+	"cacadora2": [2, 3], "guerreiro": [4, 5], "cavaleiro": [4, 5]}
 # presets dos 4 modelos (referencias do Hiago, desenho em codigo):
 # roupa, estilo_chapeu, capa, chapeu, pele, cabelo, gema, acessorio
 const PERS_MODELO_PRESET := [
@@ -385,6 +401,9 @@ const PERS_MODELO_PRESET := [
 	[4, 2, 0, 1, 0, 1, 7, 0],
 	[3, 1, 1, 0, 0, 8, 1, 4],
 	[1, 3, 7, 7, 0, 2, 3, 3],
+	[4, 2, 0, 1, 0, 1, 7, 0], [3, 1, 1, 0, 0, 1, 1, 4],
+	[0, 0, 2, 6, 0, 0, 0, 3], [0, 0, 2, 6, 0, 0, 0, 3],
+	[1, 3, 7, 7, 0, 0, 3, 3], [1, 3, 7, 7, 0, 2, 3, 3],
 ]
 # coordenadas na foto (fracoes): olho, boca, ombro, mao, gema (centro
 # do cristal da varinha), inicio da bota. v4.5.1: gema corrigida --
@@ -671,7 +690,7 @@ func _load_save() -> void:
 			PERS_CHAPEUS.size() - 1)
 		if cfg.has_section_key("personagem", "modelo"):
 			personagem["modelo"] = clampi(
-				int(cfg.get_value("personagem", "modelo", 0)), 0, 7)
+				int(cfg.get_value("personagem", "modelo", 0)), 0, 13)
 		else:
 			# save antigo sem modelo: entra no Modelo 1 novo
 			_aplicar_modelo(0)
@@ -731,8 +750,8 @@ func _sombra_rampa(cor: Color, quanto: float) -> Color:
 func _aplicar_modelo(i: int) -> void:
 	# preset do modelo: cores/roupa/chapeu/acessorio da referencia;
 	# depois a pessoa ajusta cada parte por cima, se quiser
-	personagem["modelo"] = clampi(i, 0, 7)
-	var pr: Array = PERS_MODELO_PRESET[clampi(i, 0, 7)]
+	personagem["modelo"] = clampi(i, 0, 13)
+	var pr: Array = PERS_MODELO_PRESET[clampi(i, 0, 13)]
 	personagem["roupa"] = pr[0]
 	personagem["estilo_chapeu"] = pr[1]
 	personagem["capa"] = pr[2]
@@ -1093,7 +1112,8 @@ func _tex_pronto(nome: String) -> Texture2D:
 
 func _draw_sprite_pronto(nome: String, estado: String, t_anim: float,
 		pes: Vector2, altura: float, facing: int,
-		modulate: Color = Color.WHITE, rot: float = 0.0) -> bool:
+		modulate: Color = Color.WHITE, rot: float = 0.0,
+		quadro: int = -1) -> bool:
 	var d: Dictionary = SpritesProntos.DADOS.get(nome, {})
 	if d.is_empty():
 		return false
@@ -1104,6 +1124,8 @@ func _draw_sprite_pronto(nome: String, estado: String, t_anim: float,
 	var n: int = int(estados[estado][1])
 	var fps: float = 12.0 if estado == "run" else (14.0 if estado == "attack" else 8.0)
 	var idx: int = ini + int(t_anim * fps) % maxi(n, 1)
+	if quadro >= 0:
+		idx = ini + clampi(quadro, 0, maxi(n - 1, 0))
 	var cw: float = float(d["cw"])
 	var ch: float = float(d["ch"])
 	var larg: float = altura * cw / ch
@@ -1119,11 +1141,13 @@ func _draw_mago_animado(pes: Vector2, altura: float, facing: int,
 		estado_anim: String, modulate: Color = Color.WHITE,
 		sx: float = 1.0, sy: float = 1.0, rot_corpo: float = 0.0,
 		blend_braco: float = 1.0) -> void:
-	# v4.6.0: sprite pronto animado (CC0), 1 desenho, rosto limpo.
-	# Modelos 1-4 = mago, 5-8 = maga, 4 cores cada.
-	var i := clampi(int(personagem.get("modelo", 0)), 0, 7)
-	var nome: String = ("mago%d" % (i + 1)) if i < 4 else ("maga%d" % (i - 3))
+	# v4.6.1: sprite pronto animado (CC0), 14 modelos, rosto limpo.
+	# Ataque do tiro normal = gesto CURTO (2 quadros, ~0,18s) que nao
+	# trava andar/mira; a animacao inteira so na NOVA.
+	var i := clampi(int(personagem.get("modelo", 0)), 0, 13)
+	var nome: String = MODELO_SPRITE[i]
 	var estado := "idle"
+	var quadro := -1
 	if expressao in ["dor", "morte"]:
 		estado = "hit"
 	elif estado_anim == "correndo":
@@ -1133,17 +1157,27 @@ func _draw_mago_animado(pes: Vector2, altura: float, facing: int,
 	elif estado_anim == "caindo":
 		estado = "fall"
 	elif estado_anim == "voando":
-		estado = "attack" if blend_braco > 0.5 else "idle"
-	if expressao == "esforco" or (blend_braco > 0.5 and tiro_t > 0.0):
+		estado = "idle"
+	var atirando: bool = tiro_anim_t < (0.55 if tiro_especial else 0.18)
+	if expressao == "esforco":
+		atirando = true
+	if atirando and expressao not in ["dor", "morte"]:
 		estado = "attack"
+		var base: String = nome.rstrip("1234")
+		var d: Dictionary = SpritesProntos.DADOS.get(nome, {})
+		var n_atk: int = int(d.get("estados", {}).get("attack", [0, 1])[1])
+		if tiro_especial and expressao != "esforco":
+			quadro = mini(int(tiro_anim_t / 0.55 * n_atk), n_atk - 1)
+		else:
+			var curtos: Array = ATAQUE_CURTO.get(base, [n_atk - 2, n_atk - 1])
+			var tt: float = tiro_anim_t if tiro_anim_t < 0.18 else fmod(time, 0.18)
+			quadro = int(curtos[0]) if tt < 0.09 else int(curtos[1])
 	var t_anim: float = time
 	if estado == "run":
 		t_anim = fase_corrida / 6.0
-	# o personagem ocupa ~60% da celula (cajado/efeito no resto):
-	# escala para o corpo ter a altura pedida
-	var fator: float = 1.5 if i < 4 else 1.35
-	_draw_sprite_pronto(nome, estado, t_anim, pes, altura * sy * fator,
-		facing, modulate, rot_corpo)
+	_draw_sprite_pronto(nome, estado, t_anim, pes,
+		altura * sy * float(MODELO_FATOR[i]), facing, modulate,
+		rot_corpo, quadro)
 
 func _draw_expressao(pes: Vector2, altura: float, facing: int,
 		expressao: String, dir_mira: Vector2, esc: float) -> void:
@@ -1261,7 +1295,7 @@ func _sortear_nome() -> void:
 	som.tocar("clique", 1.3, -6.0)
 
 func _personagem_aleatorio() -> void:
-	_aplicar_modelo(randi() % 8)
+	_aplicar_modelo(randi() % 14)
 	for parte in ["capa", "chapeu", "pele", "cabelo", "gema"]:
 		personagem[parte] = randi() % PERS_CORES[parte].size()
 	personagem["acessorio"] = randi() % PERS_ACESSORIOS.size()
@@ -1277,7 +1311,7 @@ func _mudar_pers(linha: String, dir: int) -> void:
 		_sortear_nome()
 		return
 	if linha == "modelo":
-		_aplicar_modelo(wrapi(int(personagem.get("modelo", 0)) + dir, 0, 8))
+		_aplicar_modelo(wrapi(int(personagem.get("modelo", 0)) + dir, 0, 14))
 		_aplicar_personagem()
 	elif linha == "roupa":
 		personagem["roupa"] = wrapi(int(personagem["roupa"]) + dir,
@@ -2767,6 +2801,7 @@ func _process(delta: float) -> void:
 	time += delta
 	expr_t = maxf(0.0, expr_t - delta)
 	tiro_t = maxf(0.0, tiro_t - delta)
+	tiro_anim_t += delta
 	tiro_buffer_t = maxf(0.0, tiro_buffer_t - delta)
 	recuo_t = maxf(0.0, recuo_t - delta)
 	# mao levantada so mirando/atirando: ~1s depois do ultimo tiro ela
@@ -3339,6 +3374,8 @@ func _shoot(dir: Vector2) -> void:
 	braco_mira_t = 1.0
 	braco_blend = maxf(braco_blend, 0.85) # tiro sai com a mao ja na mira
 	tiro_t = 0.34 if pw["id"] == "nova" else 0.20 # sobrancelha de esforco
+	tiro_anim_t = 0.0
+	tiro_especial = pw["id"] == "nova"
 	recuo_t = 0.16 # recuo do braco/varinha ao atirar
 	cam_kick = -dir * 3.0
 	if ammo[power_idx] > 0:

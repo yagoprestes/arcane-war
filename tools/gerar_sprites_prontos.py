@@ -47,6 +47,14 @@ CHARS = {
     "guerreiro": ("warrior-0/Fantasy Warrior/Sprites", 162, {
         "idle": "Idle.png", "run": "Run.png", "jump": "Jump.png",
         "fall": "Fall.png", "attack": "Attack1.png", "hit": "Take hit.png"}),
+    "cacadora1": ("huntress-0/Huntress/Sprites", 150, {
+        "idle": "Idle.png", "run": "Run.png", "jump": "Jump.png",
+        "fall": "Fall.png", "attack": "Attack1.png",
+        "hit": "Take hit.png"}),
+    "cacadora2": ("huntress2-0/Huntress 2/Sprites/Character", 100, {
+        "idle": "Idle.png", "run": "Run.png", "jump": "Jump.png",
+        "fall": "Fall.png", "attack": "Attack.png",
+        "hit": "Get Hit.png"}),
     "cavaleiro": ("knight-0/Hero Knight/Sprites", 180, {
         "idle": "Idle.png", "run": "Run.png", "jump": "Jump.png",
         "fall": "Fall.png", "attack": "Attack1.png", "hit": "Take Hit.png"}),

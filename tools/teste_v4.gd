@@ -680,7 +680,7 @@ func _rodar() -> void:
 	g._aplicar_personagem()
 
 	# ---------- v4.4: rebalanceamento, criaturas, dificuldade, idioma ----------
-	ok(g.VERSAO == "v4.6.0", "versao v4.6.0")
+	ok(g.VERSAO == "v4.6.1", "versao v4.6.1")
 	ok(g.CRIATURAS_NOVAS.size() >= 16, "16 criaturas novas (12 + cao/basilisco/dragao/bruxa)")
 	var todas_texturas := true
 	for tipo_n in g.CRIATURAS_NOVAS:
@@ -816,12 +816,21 @@ func _rodar() -> void:
 	g.opcoes["idioma"] = 0
 	ok(g._tr("JOGAR") == "JOGAR", "portugues e o padrao")
 	# modelos/roupas/chapeus: troca, salva, rele; antigo some
-	for m in 8:
+	for m in 14:
 		g._aplicar_modelo(m)
 		g._aplicar_personagem()
 		ok(g.tex.has("mage_idle") and int(g.personagem["modelo"]) == m,
 			"modelo %d aplica" % (m + 1))
 	ok(not g.tex.has("mage_original"), "personagem antigo nao existe mais")
+	# v4.6.1: 14 modelos com sprite pronto + ataque curto (2 quadros)
+	ok(g.PERS_MODELOS.size() == 14 and g.MODELO_SPRITE.size() == 14,
+		"14 modelos de personagem")
+	for nome_spr in g.MODELO_SPRITE:
+		ok(g.SpritesProntos.DADOS.has(nome_spr),
+			"sprite do modelo existe: " + str(nome_spr))
+	ok(g.ATAQUE_CURTO["mago"].size() == 2
+		and g.ATAQUE_CURTO["maga"].size() == 2,
+		"ataque curto usa so 2 quadros")
 	g._aplicar_modelo(6)
 	g.personagem["roupa"] = 3
 	g.personagem["estilo_chapeu"] = 1
@@ -1404,7 +1413,7 @@ func _rodar() -> void:
 
 	# v4.6.0: sprites prontos CC0 carregam e mapeiam
 	var SpritesProntosT = load("res://scripts/sprites_prontos.gd")
-	ok(SpritesProntosT.DADOS.size() == 18, "v46 18 atlas de sprite pronto")
+	ok(SpritesProntosT.DADOS.size() == 20, "v461 20 atlas de sprite pronto")
 	var atlas_ok := true
 	for nome_spr in SpritesProntosT.DADOS:
 		var img_spr := Image.new()
