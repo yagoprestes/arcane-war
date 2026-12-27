@@ -1002,6 +1002,11 @@ func _gerar_efeitos() -> void:
 	_streams["uivo"] = _wav(_tom(420.0, 760.0, 0.65, 0.30, "triangulo"))
 	_streams["baforada"] = _wav(_misturar(
 		_ruido(0.7, 0.5, 0.06), _tom(160.0, 70.0, 0.7, 0.34, "quadrada")))
+	_streams["relincho"] = _wav(_sequencia([
+		[880.0, 0.0, 0.10, 0.30, "triangulo"], [1174.0, 0.09, 0.10, 0.30, "triangulo"],
+		[880.0, 0.18, 0.10, 0.28, "triangulo"], [1318.0, 0.27, 0.22, 0.30, "triangulo"]]))
+	_streams["asas"] = _wav(_misturar(_ruido(0.55, 0.34, 0.10),
+		_tom(300.0, 180.0, 0.55, 0.16, "triangulo")))
 	# --- aliases obvios (mesmo buffer, custo zero) ---
 	_streams["menu"] = _streams["menu_abrir"]
 	_streams["segredo_encontrado"] = _streams["segredo"]

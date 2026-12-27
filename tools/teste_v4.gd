@@ -13,6 +13,7 @@ extends SceneTree
 ## Sai com codigo 0 se tudo passar, 1 se algo falhar.
 
 const Levels = preload("res://scripts/level_data.gd")
+const Powers = preload("res://scripts/powers.gd")
 
 var falhas := 0
 var total := 0
@@ -674,7 +675,7 @@ func _rodar() -> void:
 	g._aplicar_personagem()
 
 	# ---------- v4.4: rebalanceamento, criaturas, dificuldade, idioma ----------
-	ok(g.VERSAO == "v4.4.0", "versao v4.4.0")
+	ok(g.VERSAO == "v4.5.0", "versao v4.5.0")
 	ok(g.CRIATURAS_NOVAS.size() >= 16, "16 criaturas novas (12 + cao/basilisco/dragao/bruxa)")
 	var todas_texturas := true
 	for tipo_n in g.CRIATURAS_NOVAS:
@@ -880,6 +881,403 @@ func _rodar() -> void:
 	ok(g.som.tem_efeito("motor") and g.som.tem_efeito("risada")
 		and g.som.tem_efeito("uivo") and g.som.tem_efeito("baforada"),
 		"sons motor/risada/uivo/baforada existem")
+
+	# ---- v4.5.0: expressao, braco, pes, testador, fundos, homem-peixe ----
+	g.start_game(0)
+	g.state = "play"
+	g.time = 0.05
+	g.expr_t = 0.0; g.tiro_t = 0.0; g.flying = 0.0
+	ok(g._expressao_atual() == "piscar", "v45 personagem pisca")
+	g.time = 1.0
+	g.p_hp = g.p_hp_max; g.p_invuln = 0.0; g.escudo_t = 0.0
+	g._hurt(5.0)
+	ok(g._expressao_atual() == "dor", "v45 dano muda expressao p/ dor")
+	g.expr_t = 0.0; g.p_invuln = 0.0
+	g.power_idx = 0; g.p_shoot_cd = 0.0; g.shots.clear()
+	g._shoot(Vector2.RIGHT)
+	ok(g._expressao_atual() == "esforco" and g.recuo_t > 0.0,
+		"v45 atirar = esforco + recuo do braco")
+	g.state = "win"
+	ok(g._expressao_atual() == "feliz", "v45 vitoria = alegria")
+	g.state = "play"; g.tiro_t = 0.0; g.expr_t = 0.0
+	# braco acompanha a mira e projetil nasce na gema girada
+	var ang_cima: float = g._angulo_mira_braco(Vector2(0.2, -1).normalized())
+	var ang_baixo: float = g._angulo_mira_braco(Vector2(0.2, 1).normalized())
+	ok(ang_cima > 1.0 and ang_baixo < -0.9, "v45 angulo do braco acompanha mira cima/baixo")
+	for dir_t in [Vector2.RIGHT, Vector2.UP, Vector2(0.7, 0.7).normalized(),
+			Vector2(-1, -0.3).normalized()]:
+		g.p_facing = 1 if dir_t.x >= 0 else -1
+		g.shots.clear(); g.power_idx = 0; g.p_shoot_cd = 0.0
+		g._shoot(dir_t)
+		ok(not g.shots.is_empty() and g.shots[0]["pos"].distance_to(
+			g._ponta_varinha(dir_t)) < 1.0,
+			"v45 projetil nasce na gema girada " + str(dir_t))
+	# estados de animacao das pernas
+	g.flying = 0.0; g.p_ground = true; g.p_vel = Vector2.ZERO; g.pouso_t = 0.0
+	ok(g._estado_animacao() == "parado", "v45 anim parado")
+	g.p_vel = Vector2(300, 0)
+	ok(g._estado_animacao() == "correndo", "v45 anim correndo")
+	g.p_ground = false; g.p_vel = Vector2(0, -400)
+	ok(g._estado_animacao() == "pulando", "v45 anim pulando")
+	g.p_vel = Vector2(0, 500)
+	ok(g._estado_animacao() == "caindo", "v45 anim caindo")
+	g.p_ground = true; g.pouso_t = 0.2
+	ok(g._estado_animacao() == "pouso", "v45 anim pouso")
+	g.flying = 3.0
+	ok(g._estado_animacao() == "voando", "v45 anim voando")
+	g.flying = 0.0; g.pouso_t = 0.0
+	# camadas dos 8 modelos geram sem erro
+	var camadas_ok := true
+	for mi in 8:
+		var cam: Dictionary = g._camadas_modelo(mi)
+		if cam.get("corpo") == null or cam.get("braco") == null \
+				or cam.get("perna0") == null or cam.get("perna1") == null:
+			camadas_ok = false
+	ok(camadas_ok, "v45 camadas corpo/braco/pernas nos 8 modelos")
+	# modo testador: abre tudo sem falsificar save
+	var unlocked_antes: int = g.unlocked
+	var estrelas_antes: int = int(g.stars[75])
+	g.modo_testador = true
+	ok(g._fase_liberada(75) and g._power_unlocked(7),
+		"v45 testador libera fase 76 e poderes")
+	g.start_game(75)
+	ok(g.state == "play" and g.mission_idx == 75, "v45 testador entra na fase 76")
+	g.boss_active = true
+	g._win_mission()
+	ok(g.state == "win" and g.unlocked == unlocked_antes
+		and int(g.stars[75]) == estrelas_antes,
+		"v45 testador vence sem gravar progresso")
+	g.modo_testador = false
+	ok(not g._fase_liberada(75) or unlocked_antes >= 75,
+		"v45 testador desligado volta a progressao")
+	# fundos proprios: 44 fases carregam
+	var fundos_ok := 0
+	for item in g.FundosFase.DADOS:
+		if g._textura_fundo_fase(int(item["fase"])) != null:
+			fundos_ok += 1
+	ok(fundos_ok == 76, "v45 76/76 fundos de fase carregam (%d)" % fundos_ok)
+	# fases submersas + homem-peixe
+	ok(bool(g.fases[40].get("submersa", false))
+		and bool(g.fases[41].get("submersa", false)),
+		"v45 fases 41/42 submersas")
+	ok(str(g.fases[41]["boss"]) == "Rei do Lago Negro"
+		and "investida_agua" in g.fases[41]["padrao"]
+		and "redemoinho" in g.fases[41]["padrao"],
+		"v45 Rei do Lago Negro com padrao proprio")
+	g.modo_testador = true
+	g.start_game(41)
+	g.state = "play"
+	g.boss_active = true
+	g.boss["fase"] = "persegue"
+	var hp_antes: float = float(g.boss["hp"])
+	g._damage_boss(100.0, "raio")
+	var dano_raio: float = hp_antes - float(g.boss["hp"])
+	g.boss["hp"] = hp_antes
+	g._damage_boss(100.0, "varinha")
+	var dano_normal: float = hp_antes - float(g.boss["hp"])
+	ok(dano_raio > dano_normal * 1.4, "v45 fraqueza RAIO do homem-peixe")
+	for atk in ["investida_agua", "redemoinho", "jato_bolhas", "cauda_onda"]:
+		g.boss["ataque"] = atk
+		g.boss["fase"] = "telegrafo"
+		g.enemy_shots.clear()
+		g._boss_attack()
+		ok(g.boss["fase"] in ["ataque", "recuperacao"],
+			"v45 ataque do homem-peixe: " + atk)
+	g.boss["fase"] = "recuperacao"
+	g.boss["hp"] = 10.0
+	g._damage_boss(100.0, "raio")
+	ok(g.state == "win", "v45 homem-peixe morre e vence a fase")
+	g.modo_testador = false
+
+
+	# hipogrifo: fases coerentes, pega, voa, tempo acaba, item coleta
+	var fases_hipo := 0
+	for f in g.fases:
+		if str(f.get("veiculo_fase", "")) == "hipogrifo":
+			fases_hipo += 1
+	ok(fases_hipo == 4, "v45 hipogrifo em 4 fases (%d)" % fases_hipo)
+	g.modo_testador = true
+	g.start_game(8) # campo de voo
+	g.state = "play"
+	var pk_hipo: Dictionary = {}
+	for pk in g.pickups:
+		if pk["tipo"] == "hipogrifo":
+			pk_hipo = pk
+	ok(not pk_hipo.is_empty(), "v45 hipogrifo pegavel na fase de voo")
+	g.special_meter = 0.0
+	g.p_pos = pk_hipo["pos"] + Vector2(0, 55)
+	g._update_pickups()
+	ok(g.veiculo == "hipogrifo" and g.flying > 0.0 and g.special_meter >= 25.0,
+		"v45 montou no hipogrifo voando + item de energia")
+	g.flying = 0.01
+	g._update_player(0.05)
+	ok(g.flying == 0.0, "v45 tempo de voo do hipogrifo acaba (pouso seguro)")
+	ok(g.som.tem_efeito("relincho") and g.som.tem_efeito("asas"),
+		"v45 sons relincho/asas existem")
+	# polvo e demonio de fogo chefes
+	ok(str(g.fases[38]["boss"]) == "Polvo do Lago Profundo"
+		and str(g.fases[64]["boss"]) == "Demônio da Ponte de Lava",
+		"v45 polvo gigante e demonio de fogo sao chefes")
+	# fluidez: buffer de tiro e coyote
+	g.start_game(0)
+	g.state = "play"
+	g.tiro_buffer_t = 0.16
+	g.p_shoot_cd = 0.0
+	g.power_idx = 0
+	g.shots.clear()
+	g.touch_mode = true
+	g.touch_firing = false
+	g.touch_aim = Vector2.RIGHT
+	g._update_player(0.016)
+	ok(not g.shots.is_empty(), "v45 buffer de tiro dispara ao liberar recarga")
+	g.touch_mode = false
+	g.p_ground = false
+	g.p_coyote = 0.12
+	g.p_jump_buffer = 0.14
+	g.p_vel = Vector2.ZERO
+	g._update_player(0.016)
+	ok(g.p_vel.y < -500.0, "v45 coyote time + buffer de pulo funcionam")
+	g.modo_testador = false
+
+	# HUD medieval + controles mobile + dash (v4.5.0)
+	g.modo_testador = true
+	g.start_game(0)
+	g.state = "play"
+	g.touch_mode = true
+	g._aplicar_layout_touch()
+	var botoes: Array = g._touch_botoes()
+	ok(botoes.size() == 5, "v45 mobile tem 5 botoes medievais (pulo/dash/nova/granada/troca)")
+	var ids := []
+	for b in botoes:
+		ids.append(str(b["id"]))
+		ok(float(b["r"]) >= 34.0, "v45 botao " + str(b["id"]) + " tem alvo grande p/ dedo")
+	ok(ids.has("dash") and ids.has("nova") and ids.has("granada"),
+		"v45 botoes dash/nova/granada existem")
+	# dash: impulso + invulneravel + recarga barra o spam
+	g.p_facing = 1
+	g.p_kb = Vector2.ZERO
+	g.dash_cd = 0.0
+	g.flying = 0.0
+	ok(g._tentar_dash() and g.p_kb.x > 700.0 and g.p_invuln > 0.0,
+		"v45 dash da impulso e invulnerabilidade curta")
+	ok(not g._tentar_dash(), "v45 dash nao spamma (recarga 1,1s)")
+	g.dash_cd = 0.0
+	g.flying = 5.0
+	ok(not g._tentar_dash(), "v45 dash nao funciona voando")
+	g.flying = 0.0
+	# toque no botao DASH dispara o dash de verdade
+	g.dash_cd = 0.0
+	g.p_kb = Vector2.ZERO
+	var pos_dash := Vector2.ZERO
+	for b in g._touch_botoes():
+		if str(b["id"]) == "dash":
+			pos_dash = b["pos"]
+	var ev := InputEventScreenTouch.new()
+	ev.pressed = true
+	ev.position = pos_dash
+	ev.index = 7
+	g._handle_touch(ev)
+	ok(g.dash_cd > 0.0 and float(g.touch_btn_t.get("dash", 0.0)) > 0.0,
+		"v45 toque no DASH dispara e marca estado apertado")
+	# toque no TROCAR troca de poder
+	var antes: int = g.power_idx
+	var pos_troca := Vector2.ZERO
+	for b in g._touch_botoes():
+		if str(b["id"]) == "troca":
+			pos_troca = b["pos"]
+	var ev2 := InputEventScreenTouch.new()
+	ev2.pressed = true
+	ev2.position = pos_troca
+	ev2.index = 8
+	g._handle_touch(ev2)
+	ok(g.power_idx != antes, "v45 toque no TROCAR troca o poder")
+	# toque na GRANADA (testador libera) seleciona e agenda o tiro
+	g.power_idx = 0
+	g.tiro_buffer_t = 0.0
+	var pos_gran := Vector2.ZERO
+	for b in g._touch_botoes():
+		if str(b["id"]) == "granada":
+			pos_gran = b["pos"]
+	var ev3 := InputEventScreenTouch.new()
+	ev3.pressed = true
+	ev3.position = pos_gran
+	ev3.index = 9
+	g._handle_touch(ev3)
+	ok(g.power_idx == 6 and g.tiro_buffer_t > 0.0,
+		"v45 toque na GRANADA seleciona e joga")
+	g.touch_mode = false
+	g.modo_testador = false
+
+	# titulo novo animado (interface do Hiago, sem placa de status)
+	g.state = "title"
+	var tex_tit: Texture2D = g._textura_titulo()
+	ok(tex_tit.get_width() == 1152 and tex_tit.get_height() == 648,
+		"v45 fundo do titulo carrega 1152x648")
+	var botoes_ok := true
+	for b in 7:
+		var r: Rect2 = g._title_btn_rect(b)
+		if r.position.x < 0 or r.position.y < 0 or r.position.x + r.size.x > 1152 \
+				or r.position.y + r.size.y > 648 or r.size.y < 40:
+			botoes_ok = false
+	ok(botoes_ok, "v45 7 botoes do titulo dentro da tela com alvo bom")
+	g.title_foco = 0
+	var ev_down := InputEventKey.new()
+	ev_down.keycode = KEY_DOWN
+	ev_down.pressed = true
+	g._input(ev_down)
+	ok(g.title_foco == 1, "v45 seta pra baixo navega no menu do titulo")
+	var ev_up := InputEventKey.new()
+	ev_up.keycode = KEY_UP
+	ev_up.pressed = true
+	g._input(ev_up)
+	g._input(ev_up)
+	ok(g.title_foco == 6, "v45 seta pra cima da a volta no menu do titulo")
+	g.title_foco = 0
+	g._ativar_titulo(0)
+	ok(g.state == "select", "v45 JOGAR abre a selecao de fases")
+	g.state = "title"
+
+	# selecao: fundo grande muda + um clique entra direto
+	g.state = "select"
+	g.select_mundo = 0
+	g.modo_testador = false
+	g.unlocked = 2
+	g.select_foco = 0
+	g._select_bg_para = -1
+	g._draw_select()
+	ok(g._select_bg_para == 0, "v45 fundo grande da selecao segue a carta")
+	g.select_foco = 5
+	g._draw_select()
+	ok(g._select_bg_para == 5 and g._select_bg_de == 0,
+		"v45 fundo grande muda ao selecionar outra carta (bloqueada inclusa)")
+	# clica na carta liberada -> tela INICIAR -> aperta INICIAR e joga
+	g.state = "select"
+	g.select_foco = 0
+	g.select_confirm = false
+	g.touch_mode = false
+	var centro_carta: Vector2 = g._mission_card_rect(1).get_center()
+	g._tap(centro_carta)
+	ok(g.state == "select" and g.select_confirm and g.select_foco == 1,
+		"v45 clique na carta abre a tela INICIAR")
+	g._tap(g._iniciar_rect().get_center())
+	ok(g.state == "play" and g.mission_idx == 1 and not g.select_confirm,
+		"v45 INICIAR entra na fase")
+	# VOLTAR fecha a confirmacao sem jogar; Esc tambem
+	g.state = "select"
+	g.select_confirm = true
+	g._tap(g._voltar_confirm_rect().get_center())
+	ok(g.state == "select" and not g.select_confirm,
+		"v45 VOLTAR volta para a selecao")
+	g.select_confirm = true
+	var ev_esc := InputEventKey.new()
+	ev_esc.keycode = KEY_ESCAPE
+	ev_esc.pressed = true
+	g._input(ev_esc)
+	ok(g.state == "select" and not g.select_confirm,
+		"v45 Esc fecha a tela INICIAR")
+	# Enter na selecao abre INICIAR; Enter de novo joga
+	g.select_foco = 1
+	var ev_enter := InputEventKey.new()
+	ev_enter.keycode = KEY_ENTER
+	ev_enter.pressed = true
+	g._input(ev_enter)
+	ok(g.select_confirm, "v45 Enter abre a tela INICIAR")
+	g._input(ev_enter)
+	ok(g.state == "play" and g.mission_idx == 1,
+		"v45 Enter na tela INICIAR joga")
+	# clique em bloqueada nao entra, so seleciona/mostra motivo
+	g.state = "select"
+	g.select_foco = 0
+	g._tap(g._mission_card_rect(5).get_center())
+	ok(g.state == "select" and g.select_foco == 5 and not g.select_confirm,
+		"v45 clique em bloqueada nao entra nem abre INICIAR")
+	# testador: qualquer carta abre INICIAR e joga
+	g.state = "select"
+	g.modo_testador = true
+	g._tap(g._mission_card_rect(5).get_center())
+	ok(g.select_confirm and g.select_foco == 5,
+		"v45 testador qualquer carta abre INICIAR")
+	g._tap(g._iniciar_rect().get_center())
+	ok(g.state == "play" and g.mission_idx == 5,
+		"v45 testador INICIAR entra em qualquer fase")
+	# fases mais longas: marcos/voo/submersas alongadas com conteudo
+	var longas := 0
+	var marcos_longos := 0
+	for f in fases:
+		if float(f.get("fator_longa", 1.0)) > 1.0:
+			longas += 1
+		if bool(f["marco"]) and float(f["largura"]) > 5000.0:
+			marcos_longos += 1
+	ok(longas >= 40, "v45 fases alongadas (" + str(longas) + "/76)")
+	ok(marcos_longos == 6, "v45 6 marcos longos")
+	ok(float(fases[75]["largura"]) > 8000.0, "v45 fase final bem longa")
+	ok(float(fases[41]["largura"]) > 6500.0, "v45 submersa longa")
+	g.modo_testador = true
+	g.start_game(11)
+	var ck_ordenado := true
+	for i in g.checkpoints_fase.size() - 1:
+		if float(g.checkpoints_fase[i]) > float(g.checkpoints_fase[i + 1]):
+			ck_ordenado = false
+	ok(ck_ordenado and g.checkpoints_fase.size() >= 4,
+		"v45 checkpoint extra no meio da fase longa")
+	ok(g.enemies.size() >= 18,
+		"v45 fase longa com encontros extras (" + str(g.enemies.size()) + ")")
+	var itens_meio := 0
+	for pk in g.pickups:
+		if str(pk["tipo"]) in ["pocao", "energia"] \
+				and float(pk["pos"].x) > g.world_w * 0.4 \
+				and float(pk["pos"].x) < g.world_w * 0.75:
+			itens_meio += 1
+	ok(itens_meio >= 2, "v45 suprimento no meio da fase longa")
+	g.modo_testador = false
+	g.state = "title"
+
+	# alcance definido por poder (v4.5.0)
+	g.modo_testador = true
+	for i in Powers.LIST.size():
+		var pw_t: Dictionary = Powers.LIST[i]
+		ok(float(pw_t.get("alcance", 0)) >= 400.0,
+			"v45 poder " + str(pw_t["id"]) + " tem alcance definido")
+	# mede o alcance real: projétil morre perto do alcance, nao atravessa a fase
+	for i in [0, 1, 3, 4, 5]:
+		g.start_game(0)
+		g.state = "play"
+		g.enemies.clear()
+		g.ondas.clear()
+		g.boss_active = false
+		g.p_pos = Vector2(400, g.GROUND_Y)
+		g.camera_x = 0.0
+		g.power_idx = i
+		g.ammo[i] = 99
+		g.p_shoot_cd = 0.0
+		g.shots.clear()
+		g._shoot(Vector2.RIGHT)
+		var origem_x: float = g.shots[0]["pos"].x if not g.shots.is_empty() else 400.0
+		var ultimo_x := origem_x
+		for passo in 240:
+			if g.shots.is_empty():
+				break
+			ultimo_x = g.shots[0]["pos"].x
+			g._update_shots(1.0 / 60.0)
+		var dist_real: float = ultimo_x - origem_x
+		var alcance_esperado: float = float(Powers.LIST[i]["alcance"])
+		ok(g.shots.is_empty() and dist_real <= alcance_esperado + 30.0
+			and dist_real >= alcance_esperado - 90.0,
+			"v45 alcance real " + str(Powers.LIST[i]["id"]) + " ~" + str(int(dist_real)) + "px")
+	# fundos animados: toda fase tem animacao ativa
+	var sem_anim := 0
+	var tipos_vistos := {}
+	for idx in 76:
+		var tipos_f: Array = g._anim_fundo_fase(idx)
+		if tipos_f.is_empty():
+			sem_anim += 1
+		for tipo_f in tipos_f:
+			tipos_vistos[str(tipo_f)] = true
+	ok(sem_anim == 0, "v45 76/76 fundos com animacao ativa")
+	ok(tipos_vistos.size() >= 12,
+		"v45 variedade de animacoes de fundo (" + str(tipos_vistos.size()) + " tipos)")
+	g.modo_testador = false
+	g.state = "title"
 
 	# restaura o progresso real
 	g.unlocked = salvo["unlocked"]

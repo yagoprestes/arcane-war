@@ -40,7 +40,59 @@ a anterior; **estrelas** (1 a 3 por fase), **recordes** de pontos e tempo,
 **desafio opcional** e **segredo** de cada fase ficam salvos — motivo pra
 rejogar. A lista completa dos 76 chefes vive em `scripts/level_data.gd`.
 
-## O que tem de novo (v4.4.0) — desafio de verdade, criaturas novas, dificuldade, idiomas e 8 modelos
+## O que tem de novo (v4.5.0) — personagem vivo, 76 cenários, HUD e interfaces novas
+
+**Personagem principal animado de verdade** (os 8 modelos continuam sendo
+as fotos exatas): expressão viva (pisca, olhar segue a mira, esforço ao
+atirar, dor ao apanhar, susto, alegria ao pegar item/vencer), braço e
+mão segurando a varinha girando com a mira (magia nasce na gema em
+qualquer ângulo, uma varinha só), pernas/pés alternando no ciclo de
+corrida, poses de pulo/queda/pouso, capa/cabelo balançando, poeira e
+recuo ao atirar.
+
+**76 fases com cenário próprio**: os 5 pôsteres de cenários enviados
+viraram fundo de cada fase (tabela fase→fundo em
+`tools/gerar_fundos_fase.py`), limpos do personagem e da barra de vida
+desenhados nos painéis — só o cenário. Fases 41/42 são **submersas**
+(bolhas, movimento flutuante) com o **Homem-Peixe Gigante** de chefe
+(Rei do Lago Negro; fraqueza: Raio), além de Polvo do Lago Profundo
+(Fase 39) e Demônio da Ponte de Lava (Fase 65, fraqueza: Gelo).
+**Hipogrifo** montável nas Fases 3, 9, 51 e 58.
+
+**HUD medieval arcade**: retrato do modelo em moldura dourada, barra de
+vida vermelha com dragãozinho (cheia brilhando, danificada com
+rachadura, crítica pulsando com batimento e fogo, escudo dourado-azul),
+mana azul com poção e estrelas, corações/vidas, barra de chefe larga
+com caveira de chifres, marcador de fúria e ABERTO. **Controles mobile**
+no mesmo estilo: cruz dourada com gema azul, TIRO vermelho, PULO de bota
+alada, DASH de escudo alado (esquiva nova, também no Shift do PC),
+NOVA, GRANADA e TROCAR poder.
+
+**Título e seleção novos**: interface do título animada (bruxas na lua,
+estrelas, janelas tremulando, estandarte, partículas — sem placa de
+status) e seleção com cartas ornamentadas; ao selecionar uma carta, o
+**fundo grande muda para o cenário daquela fase**; clicar abre a tela
+**INICIAR** (nome, chefão, recorde) e o botão grande entra na fase.
+
+**Modo testador**: todas as 76 fases e poderes liberados sem apagar nem
+falsificar o progresso — ative com `?teste=1` no link (também
+`/mobile/?teste=1`), tecla **F9**, digitando **TESTE** no título/seleção
+ou em Opções → Modo testador. Fluidez: câmera suave com lookahead,
+buffer de tiro/pulo e coyote time, fundos otimizados e decodificação
+preguiçosa com cache. **Alcance definido por poder** (Varinha 560
+médio, Fogo 430 curto, Luz 680 longo, Raio 780 longo, Gelo 540 médio,
+Explosão 480 curto, Granada 700 em arco, NOVA 520 em área): o projétil
+desvanece no fim do alcance, com ponto final discreto na mira.
+**Todos os 76 fundos animados** em código combinando com o cenário
+(vagalumes, bolhas, brasas, neve, chuva com relâmpago, tochas,
+bandeiras, fumaça, estrelas, criatura distante), com orçamento de
+partículas por qualidade. **Fases mais longas**: marcos de mundo,
+voo/montaria, submersas e finais ganharam um trecho novo inteiro
+(chao, plataformas, encontros, onda, checkpoint e suprimento no meio);
+largura média 4.566 → 5.443px, 22 fases longas, 35 médias, 19 curtas,
+Fase 76 com 8.680px.
+
+## O que tinha de novo (v4.4.0) — desafio de verdade, criaturas novas, dificuldade, idiomas e 8 modelos
 
 Rebalanceamento sério depois do teste jogando: o loop "mata uns bichos,
 pega a vassoura, chefão fácil" acabou. Medido com `tools/diag_balance.gd`

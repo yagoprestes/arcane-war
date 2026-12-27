@@ -389,10 +389,124 @@ static func _gerar_fase(idx: int, mundo: int, pos: int, quantas: int) -> Diction
 	# chefe dragao de verdade: baforada entra no padrao dele
 	if "Dragão" in chefe_nome and "baforada" not in padrao:
 		padrao[0] = "baforada"
+	# fases DEBAIXO D'AGUA (posteres do Hiago): 41 lago submerso e
+	# 42 vila submersa, com o HOMEM-PEIXE GIGANTE de chefao
+	var submersa: bool = idx in [40, 41]
+	var boss_especial := ""
+	if idx == 40:
+		chefe_nome = "Príncipe do Lago Negro"
+		boss_especial = "homem_peixe"
+		chefe_escala = 0.92
+		boss_escudo = false
+		padrao = ["investida_agua", "jato_bolhas", "cauda_onda"]
+	elif idx == 41:
+		chefe_nome = "Rei do Lago Negro"
+		boss_especial = "homem_peixe"
+		chefe_escala = 1.18
+		boss_escudo = false
+		boss_hp *= 1.18
+		padrao = ["investida_agua", "redemoinho", "jato_bolhas",
+			"cauda_onda", "reforcos"]
+	# HIPOGRIFO montavel em fases coerentes (floresta/campo de voo/
+	# montanhas): recompensa de trecho de voo, nao em toda fase
+	var veiculo_fase := ""
+	if idx in [2, 8, 50, 57]:
+		veiculo_fase = "hipogrifo"
+	# chefes dos cenarios novos: polvo gigante e demonio de fogo
+	if idx == 38:
+		chefe_nome = "Polvo do Lago Profundo"
+		boss_especial = "polvo"
+		chefe_escala = 1.05
+		boss_escudo = false
+		padrao = ["jato_bolhas", "cauda_onda", "reforcos", "investida_agua"]
+	elif idx == 64:
+		chefe_nome = "Demônio da Ponte de Lava"
+		boss_especial = "demonio_fogo"
+		chefe_escala = 1.10
+		boss_escudo = false
+		boss_hp *= 1.12
+		padrao = ["baforada", "onda", "investida", "chuva"]
+	# FASES MAIS LONGAS (pedido do Hiago): marcos, voo/montaria,
+	# submersas e finais bem mais longas; uma parte das comuns tambem.
+	# O template inteiro e escalado em x (chao, plataformas, inimigos,
+	# ondas, segredo, alavanca, checkpoints) e o main.gd poe encontros,
+	# itens e checkpoint extras no trecho a mais -- nao e chao vazio.
+	var fator_longa := 1.0
+	if marco:
+		fator_longa = 1.55
+	elif submersa or veiculo_fase == "hipogrifo":
+		fator_longa = 1.45
+	elif idx % 4 == 3:
+		fator_longa = 1.35
+	elif idx % 3 == 2:
+		fator_longa = 1.20
+	if fator_longa > 1.0:
+		# insere um TRECHO NOVO inteiro antes do respiro (chao, pontes,
+		# plataformas altas, inimigos, onda, checkpoint) em vez de
+		# esticar a geometria -- pulo/plataforma continuam alcancaveis
+		tpl = tpl.duplicate(true)
+		var extra: float = roundf(largura * (fator_longa - 1.0) / 100.0) * 100.0
+		# ponto de insercao num inicio de segmento de chao (nao corta
+		# segmento no meio), perto de largura-1500
+		var x_ins: float = largura - 1500.0
+		var melhor_dist := 1e9
+		for g in tpl["chaos"]:
+			var gx: float = float(g[0])
+			if gx > largura * 0.40 and gx < largura - 1100.0 \
+					and absf(gx - (largura - 1500.0)) < melhor_dist:
+				melhor_dist = absf(gx - (largura - 1500.0))
+				x_ins = gx
+		for g in tpl["chaos"]:
+			if float(g[0]) >= x_ins:
+				g[0] = float(g[0]) + extra
+		for pl in tpl["plats"]:
+			if float(pl[0]) > x_ins:
+				pl[0] = float(pl[0]) + extra
+		for i in tpl["inimigos"].size():
+			if float(tpl["inimigos"][i]) >= x_ins:
+				tpl["inimigos"][i] = float(tpl["inimigos"][i]) + extra
+		for o in tpl["ondas"]:
+			if float(o[0]) > x_ins:
+				o[0] = float(o[0]) + extra
+		if float(tpl["alavanca"]) > x_ins:
+			tpl["alavanca"] = float(tpl["alavanca"]) + extra
+		for i in tpl["checkpoints"].size():
+			if float(tpl["checkpoints"][i]) > x_ins:
+				tpl["checkpoints"][i] = float(tpl["checkpoints"][i]) + extra
+		# o trecho novo: chao com dois buracos ponteados, plataformas
+		# altas em escada, inimigos e onda proprios, checkpoint no meio
+		tpl["chaos"].append([x_ins + 120.0, extra - 240.0])
+		var prev_fim := 0.0
+		for g in tpl["chaos"]:
+			var gf: float = float(g[0]) + float(g[1])
+			if gf <= x_ins + 1.0 and gf > prev_fim:
+				prev_fim = gf
+		tpl["plats"].append([prev_fim - 10.0, 534,
+			(x_ins + 140.0) - (prev_fim - 10.0)])
+		tpl["plats"].append([x_ins + extra - 170.0, 534, 180])
+		var n_plats := maxi(3, int(extra / 480.0))
+		for k in n_plats:
+			var px: float = x_ins + 260.0 + float(k) * 480.0
+			if px > x_ins + extra - 320.0:
+				break
+			tpl["plats"].append([px, 430, 180])
+			if k % 2 == 0 and px + 400.0 < x_ins + extra - 160.0:
+				tpl["plats"].append([px + 240.0, 340, 160])
+		var n_inim := maxi(3, int(extra / 420.0))
+		for k in n_inim:
+			tpl["inimigos"].append(x_ins + 320.0 + float(k) * (extra - 640.0) / float(maxi(1, n_inim - 1)))
+		tpl["ondas"].append([x_ins + extra * 0.45, 3, 520])
+		tpl["checkpoints"].append(x_ins + extra * 0.5)
+		tpl["chaos"].sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+		tpl["plats"].sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+		tpl["inimigos"].sort()
+		tpl["checkpoints"].sort()
+		largura += extra
 	var estrutura: String = ESTRUTURAS[(idx + mundo * 3) % ESTRUTURAS.size()]
 	# vassoura NAO e garantida: recompensa em ~1/4 das fases, com trecho
 	# de voo desenhado (aneis/obstaculos/voadores), nunca colada no chefao
-	var tem_vassoura: bool = idx % 4 == 2 or estrutura == "subida"
+	var tem_vassoura: bool = idx % 4 == 2 or estrutura == "subida" \
+		or veiculo_fase == "hipogrifo"
 	return {
 		"idx": idx, "mundo": mundo, "pos": pos, "marco": marco,
 		"nome": md["nome"] + " — " + md["epitetos"][pos],
@@ -405,11 +519,13 @@ static func _gerar_fase(idx: int, mundo: int, pos: int, quantas: int) -> Diction
 		"boss_tinta": chefe_tinta, "boss_escala": chefe_escala,
 		"boss_hp": boss_hp, "padrao": padrao,
 		"acessorio": acessorio, "boss_escudo": boss_escudo,
+		"submersa": submersa, "boss_especial": boss_especial,
 		"inimigos": mix,
 		"criaturas": criaturas,
 		"estrutura": estrutura,
 		"tem_vassoura": tem_vassoura,
-		"tem_moto": tem_vassoura and idx % 8 == 6,
+		"tem_moto": tem_vassoura and idx % 8 == 6 and veiculo_fase == "",
+		"veiculo_fase": veiculo_fase, "fator_longa": fator_longa,
 		"pressao": 1.0 + float(mundo) * 0.16 + float(pos) * 0.035,
 		"escala_hp": 1.05 + progresso * 0.95,
 		"escala_vel": 1.08 + progresso * 0.42,
